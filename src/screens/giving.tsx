@@ -29,16 +29,20 @@ import {
   Title,
   useUi,
 } from '../components/ui';
-import { CardCheckout } from '../components/card-checkout';
+import { CardCheckout, type CardEvent } from '../components/card-checkout';
 import { useLiveRefresh } from '../lib/use-live-refresh';
 type Capabilities = { mpesa: boolean; card: boolean; minimum: number; maximum: number };
 type StartedGift = {
   donation: Donation;
   token?: string;
+  accessCode?: string | null;
   checkoutUrl: string | null;
   message?: string;
 };
+type RefreshResult = Donation & { accessCode?: string | null; checkoutUrl?: string | null };
+type Phase = 'form' | 'mpesa' | 'card' | 'result';
 const newToken = () => `${Crypto.randomUUID()}${Crypto.randomUUID()}`.replace(/-/g, '');
+const freshIdentity = () => ({ key: Crypto.randomUUID(), token: newToken() });
 export function Giving() {
   const insets = useSafeAreaInsets();
   const { colors, styles } = useUi();
@@ -55,10 +59,10 @@ export function Giving() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [sheet, setSheet] = useState(false);
+  const [phase, setPhase] = useState<Phase>('form');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [gift, setGift] = useState<StartedGift | null>(null);
-  const [checkout, setCheckout] = useState(false);
   const [recoveryReady, setRecoveryReady] = useState(false);
   const [pollingPaused, setPollingPaused] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -66,7 +70,7 @@ export function Giving() {
   useEffect(() => {
     giftRef.current = gift;
   }, [gift]);
-  const identity = useRef({ key: Crypto.randomUUID(), token: newToken() });
+  const identity = useRef(freshIdentity());
   useEffect(() => {
     let active = true;
     void getGivingRecovery()
@@ -77,7 +81,10 @@ export function Giving() {
         identity.current = saved.identity;
         setAmount(String(saved.amount));
         setMethod(saved.method === 'card' ? 'card' : 'mpesa');
-        if (saved.gift?.donation?.id) setGift(saved.gift);
+        // Only an unfinished gift is restored. A completed one never blocks
+        // the screen — giving again must always be one tap away.
+        if (saved.gift?.donation?.status === 'pending') setGift(saved.gift);
+        else void clearGivingRecovery().catch(() => undefined);
       })
       .catch(() => {
         if (active)
@@ -108,43 +115,52 @@ export function Giving() {
         gift: result,
       }),
     );
+  const discardGift = useCallback(() => {
+    void clearGivingRecovery().catch(() => undefined);
+    giftRef.current = null;
+    setGift(null);
+    identity.current = freshIdentity();
+  }, []);
   const refreshPayment = useCallback(async (signal: AbortSignal) => {
     const current = giftRef.current;
     if (!current || current.donation.status !== 'pending') return false;
     setChecking(true);
     try {
-      const result = await api<Donation>(
+      const result = await api<RefreshResult>(
         `/donations/${current.donation.id}/refresh${current.token ? `?token=${encodeURIComponent(current.token)}` : ''}`,
         { method: 'POST', body: '{}', signal },
       );
-      if (signal.aborted) return;
-      const updated = { ...current, donation: result };
+      if (signal.aborted) return false;
+      const updated: StartedGift = {
+        ...current,
+        donation: result,
+        accessCode: result.accessCode ?? current.accessCode,
+        checkoutUrl: result.checkoutUrl ?? current.checkoutUrl,
+      };
       giftRef.current = updated;
       setGift(updated);
       setError('');
-      try {
-        await setGivingRecovery(
-          JSON.stringify({
-            apiUrl,
-            identity: identity.current,
-            amount: result.amount,
-            method: result.method,
-            gift: updated,
-          }),
-        );
-      } catch {
-        if (!signal.aborted)
+      if (result.status === 'pending') {
+        try {
+          await rememberGift(updated);
+        } catch {
           setError(
             'Your payment status was updated, but this device could not save the receipt. Keep your payment reference.',
           );
+        }
+        return true;
       }
-      return result.status === 'pending';
+      // Terminal: drop the recovery record so nothing holds the giver hostage.
+      void clearGivingRecovery().catch(() => undefined);
+      setPollingPaused(false);
+      setPhase('result');
+      return false;
     } finally {
       if (!signal.aborted) setChecking(false);
     }
   }, []);
   useLiveRefresh(refreshPayment, {
-    enabled: gift?.donation.status === 'pending' && !pollingPaused && !checkout,
+    enabled: gift?.donation.status === 'pending' && !pollingPaused && phase !== 'card',
     intervalMs: 15000,
     maxAttempts: 20,
     onLimit: () => setPollingPaused(true),
@@ -167,6 +183,10 @@ export function Giving() {
     setBusy(true);
     setError('');
     try {
+      // A new attempt after a finished (or missing) gift always gets a fresh
+      // idempotency key; retries of the same attempt keep theirs.
+      if (!giftRef.current || giftRef.current.donation.status !== 'pending')
+        identity.current = freshIdentity();
       // Persist before making the request so an uncertain response can safely use the same key.
       await rememberGift();
       const result = await api<StartedGift>('/donations', {
@@ -180,10 +200,11 @@ export function Giving() {
           clientToken: identity.current.token,
         }),
       });
+      giftRef.current = result;
       setGift(result);
       setPollingPaused(false);
+      setPhase(result.donation.method === 'mpesa' ? 'mpesa' : 'card');
       await rememberGift(result);
-      if (result.checkoutUrl) setCheckout(true);
     } catch (failure) {
       setError(
         failure instanceof Error ? failure.message : 'This giving request could not be started.',
@@ -192,7 +213,145 @@ export function Giving() {
       setBusy(false);
     }
   }
-  const confirmed = gift?.donation.status === 'success';
+  function checkNow() {
+    void refreshPayment(new AbortController().signal);
+  }
+  function openSheet(atPhase: Phase = 'form') {
+    Keyboard.dismiss();
+    setError('');
+    setPhase(atPhase);
+    setSheet(true);
+  }
+  function closeSheet() {
+    setSheet(false);
+    // A finished result never lingers: reopening starts a fresh form.
+    if (phase === 'result' && gift?.donation.status !== 'pending') discardGift();
+  }
+  const donation = gift?.donation;
+  const terminal = donation ? donation.status !== 'pending' : false;
+  const pending = donation?.status === 'pending';
+  const failureText =
+    donation?.failureReason ??
+    (donation?.status === 'reversed'
+      ? 'The provider reports that this payment was reversed.'
+      : sw
+        ? 'Malipo hayakukamilika. Hakuna zawadi iliyorekodiwa.'
+        : 'This payment was not completed. No successful donation has been recorded.');
+  function resultView() {
+    if (!donation) return null;
+    if (donation.status === 'success')
+      return (
+        <>
+          <Icon name="checkmark-circle-outline" size={42} color={colors.green} />
+          <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
+          <Body>
+            {sw
+              ? 'Zawadi yako imethibitishwa. Asante kwa kuchocholea huduma hii.'
+              : 'Your gift has been confirmed. Thank you for helping this ministry grow.'}
+          </Body>
+          <Body muted>
+            {sw ? 'Kumbukumbu' : 'Reference'}: {donation.reference}
+          </Body>
+          <Button
+            onPress={() => {
+              discardGift();
+              setPhase('form');
+            }}
+            icon="heart-outline"
+          >
+            {sw ? 'Toa tena' : 'Give again'}
+          </Button>
+          <Button
+            secondary
+            onPress={() => {
+              discardGift();
+              setSheet(false);
+            }}
+          >
+            {sw ? 'Sawa' : 'Done'}
+          </Button>
+        </>
+      );
+    if (terminal)
+      return (
+        <>
+          <Icon name="alert-circle-outline" size={42} color={colors.muted} />
+          <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
+          <Body>{failureText}</Body>
+          <Body muted>
+            {sw ? 'Hakuna zawadi iliyorekodiwa.' : 'No successful donation has been recorded.'}
+          </Body>
+          <Body muted>
+            {sw ? 'Kumbukumbu' : 'Reference'}: {donation.reference}
+          </Body>
+          <Button
+            onPress={() => {
+              discardGift();
+              setPhase('form');
+            }}
+            icon="refresh-outline"
+          >
+            {sw ? 'Jaribu tena' : 'Try again'}
+          </Button>
+        </>
+      );
+    return (
+      <>
+        <Icon name="time-outline" size={42} color={colors.muted} />
+        <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
+        <Body>
+          {gift?.message ||
+            (donation.method === 'mpesa'
+              ? sw
+                ? 'Malipo yanathibitishwa na Safaricom. Yanapokamilika yataonyeshwa hapa.'
+                : 'Safaricom is confirming this payment. It will be updated here as soon as it completes.'
+              : sw
+                ? 'Kamilisha malipo katika ukurasa salama wa Paystack.'
+                : 'Finish your payment in Paystack’s secure checkout.')}
+        </Body>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {!pollingPaused ? (
+            <ActivityIndicator size="small" color={colors.green} />
+          ) : null}
+          <Body muted>
+            {pollingPaused
+              ? sw
+                ? 'Malipo bado yanasubiri. Thibitisha ukiwa tayari.'
+                : 'This payment is still pending. Resume checks when you are ready.'
+              : checking
+                ? sw
+                  ? 'Inathibitisha…'
+                  : 'Verifying your payment…'
+                : sw
+                  ? 'Hali hujasasishwa yenyewe.'
+                  : 'Status updates automatically.'}
+          </Body>
+        </View>
+        {pollingPaused ? (
+          <Button secondary icon="refresh-outline" onPress={() => setPollingPaused(false)}>
+            {sw ? 'Endelea kuthibitisha' : 'Resume payment checks'}
+          </Button>
+        ) : null}
+        {donation.method === 'card' && gift?.accessCode ? (
+          <Button secondary onPress={() => setPhase('card')}>
+            {sw ? 'Endelea kulipa kadi' : 'Resume card checkout'}
+          </Button>
+        ) : null}
+        <Button
+          secondary
+          onPress={() => {
+            setPhase('form');
+            setSheet(false);
+          }}
+        >
+          {sw ? 'Anza nyingine' : 'Start another gift'}
+        </Button>
+        <Body muted>
+          {sw ? 'Kumbukumbu' : 'Reference'}: {donation.reference}
+        </Body>
+      </>
+    );
+  }
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
@@ -223,6 +382,45 @@ export function Giving() {
               : 'Our aim is to sustain this platform and support people in need. We will share updates on how funds are used.'}
           </Text>
         </View>
+        {pending ? (
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <Text style={{ fontFamily: fonts.serif, fontSize: 22, color: colors.ink }}>
+                KES {donation!.amount.toLocaleString()}
+              </Text>
+              <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
+                {sw ? 'Inasubiri' : 'In progress'}
+              </Text>
+            </View>
+            <Body muted>
+              {donation!.method === 'mpesa'
+                ? sw
+                  ? 'Zawadi hii bado inasubiri uthibitisho wa Safaricom.'
+                  : 'This gift is still waiting for Safaricom’s confirmation.'
+                : sw
+                  ? 'Zawadi hii bado haijakamilika katika Paystack.'
+                  : 'This gift has not been finished in Paystack yet.'}
+            </Body>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Button secondary onPress={() => openSheet('result')}>
+                  {sw ? 'Thibitisha' : 'Check status'}
+                </Button>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  secondary
+                  onPress={() => {
+                    discardGift();
+                    setError('');
+                  }}
+                >
+                  {sw ? 'Acha' : 'Leave it'}
+                </Button>
+              </View>
+            </View>
+          </View>
+        ) : null}
         <View style={{ gap: 14 }}>
           <Label>{sw ? 'CHAGUA ZAWADI YAKO · KES' : 'CHOOSE YOUR GIFT · KES'}</Label>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -253,22 +451,8 @@ export function Giving() {
             onSubmitEditing={Keyboard.dismiss}
           />
         </View>
-        <Button
-          disabled={!recoveryReady}
-          icon="heart-outline"
-          onPress={() => {
-            Keyboard.dismiss();
-            setSheet(true);
-            setError('');
-          }}
-        >
-          {gift
-            ? sw
-              ? 'Angalia zawadi yako'
-              : 'View your latest gift'
-            : sw
-              ? 'Chagua njia ya kutoa'
-              : 'Choose how to give'}
+        <Button disabled={!recoveryReady} icon="heart-outline" onPress={() => openSheet('form')}>
+          {sw ? 'Chagua njia ya kutoa' : 'Choose how to give'}
         </Button>
         {!capabilities.mpesa && !capabilities.card ? (
           <Body muted>
@@ -295,103 +479,29 @@ export function Giving() {
         <Sheet
           visible={sheet}
           title={
-            confirmed
+            phase === 'form'
               ? sw
-                ? 'Asante kwa tumaini.'
-                : 'Thank you for a little hope.'
-              : sw
                 ? 'Zawadi yako ya tumaini'
                 : 'Your gift of hope'
+              : phase === 'mpesa'
+                ? sw
+                  ? 'Angalia simu yako'
+                  : 'Check your phone'
+                : phase === 'card'
+                  ? sw
+                    ? 'Malipo ya kadi'
+                    : 'Secure card checkout'
+                  : donation?.status === 'success'
+                    ? sw
+                      ? 'Asante kwa tumaini.'
+                      : 'Thank you for a little hope.'
+                    : sw
+                      ? 'Zawadi yako'
+                      : 'Your gift'
           }
-          onClose={() => {
-            setSheet(false);
-            setCheckout(false);
-          }}
+          onClose={closeSheet}
         >
-          {gift ? (
-            <>
-              {confirmed ? (
-                <Icon name="checkmark-circle-outline" size={42} color={colors.green} />
-              ) : null}
-              <Title style={{ fontSize: 30 }}>KES {gift.donation.amount.toLocaleString()}</Title>
-              <Body>
-                {gift.donation.status === 'success'
-                  ? 'Your gift has been confirmed. Thank you for helping this ministry grow.'
-                  : gift.donation.status === 'failed'
-                    ? 'This payment was not completed. No successful donation has been recorded.'
-                    : gift.donation.status === 'reversed'
-                      ? 'The provider reports that this payment was reversed.'
-                      : gift.message ||
-                        (gift.donation.method === 'mpesa'
-                          ? 'Check your phone for the M-Pesa prompt. Your donation remains pending until Safaricom confirms it.'
-                          : 'Complete your payment in Paystack’s secure checkout. We will verify it with the provider.')}
-              </Body>
-              {checkout && gift.checkoutUrl ? (
-                <CardCheckout
-                  url={gift.checkoutUrl}
-                  onFinished={() => {
-                    setCheckout(false);
-                    setPollingPaused(false);
-                  }}
-                  onError={() =>
-                    setError(
-                      'Checkout could not load. Check the payment status before starting another gift.',
-                    )
-                  }
-                />
-              ) : null}
-              {gift.donation.status === 'pending' ? (
-                <>
-                  {gift.checkoutUrl && !checkout ? (
-                    <Button secondary onPress={() => setCheckout(true)}>
-                      Resume secure card checkout
-                    </Button>
-                  ) : null}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    {!pollingPaused ? (
-                      <ActivityIndicator size="small" color={colors.green} />
-                    ) : null}
-                    <Body muted>
-                      {pollingPaused
-                        ? 'This payment is still pending. Resume checks when you are ready.'
-                        : checking
-                          ? 'Verifying your payment…'
-                          : 'Waiting for confirmation. Status updates automatically.'}
-                    </Body>
-                  </View>
-                  {pollingPaused ? (
-                    <Button
-                      secondary
-                      onPress={() => {
-                        setError('');
-                        setPollingPaused(false);
-                      }}
-                      icon="refresh-outline"
-                    >
-                      Resume payment checks
-                    </Button>
-                  ) : null}
-                </>
-              ) : (
-                <Button
-                  secondary
-                  onPress={() => {
-                    void clearGivingRecovery()
-                      .then(() => {
-                        setGift(null);
-                        identity.current = { key: Crypto.randomUUID(), token: newToken() };
-                      })
-                      .catch(() =>
-                        setError('The previous gift could not be cleared. Please try again.'),
-                      );
-                  }}
-                >
-                  Start a new gift
-                </Button>
-              )}
-              <Body muted>Reference: {gift.donation.reference}</Body>
-            </>
-          ) : (
+          {phase === 'form' ? (
             <>
               <Title style={{ fontSize: 30 }}>KES {Number(amount || 0).toLocaleString()}</Title>
               <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -438,15 +548,107 @@ export function Giving() {
               <Body muted>
                 {method === 'mpesa'
                   ? 'Safaricom will ask you to confirm the amount on your phone. Your M-Pesa PIN stays with Safaricom.'
-                  : 'Enter card details directly in Paystack’s hosted checkout. Beacon of Hope does not receive your card number or security code.'}
+                  : 'Enter card details directly in Paystack’s secure checkout. Beacon of Hope does not receive your card number or security code.'}
               </Body>
               {!capabilities[method] ? (
                 <Body muted>This payment method is not available yet.</Body>
               ) : null}
               <Button disabled={!capabilities[method]} busy={busy} onPress={() => void give()}>
-                {method === 'mpesa' ? 'Request M-Pesa prompt' : 'Continue to secure card checkout'}
+                {method === 'mpesa'
+                  ? sw
+                    ? 'Tuma ombi la M-Pesa'
+                    : 'Request M-Pesa prompt'
+                  : sw
+                    ? 'Endelea kulipa kadi'
+                    : 'Continue to card checkout'}
               </Button>
             </>
+          ) : phase === 'mpesa' && donation ? (
+            <>
+              <Icon name="phone-portrait-outline" size={42} color={colors.green} />
+              <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
+              <Body>
+                {sw
+                  ? `Safaricom imetuma ombi kwa ${phone}. Ingiza PIN yako ya M-Pesa kuthibitisha.`
+                  : `Safaricom has sent a prompt to ${phone}. Enter your M-Pesa PIN to confirm KES ${donation.amount.toLocaleString()}.`}
+              </Body>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {pollingPaused ? null : <ActivityIndicator size="small" color={colors.green} />}
+                <Body muted>
+                  {pollingPaused
+                    ? sw
+                      ? 'Ombi bado linaendesha. Thibitisha ukiwa tayari.'
+                      : 'The request is still open. Resume checks when you are ready.'
+                    : checking
+                      ? sw
+                        ? 'Inathibitisha…'
+                        : 'Verifying your payment…'
+                      : sw
+                        ? 'Tunasubiri jibu la Safaricom. Hali hujasasishwa yenyewe.'
+                        : 'Waiting for Safaricom’s answer. Status updates automatically.'}
+                </Body>
+              </View>
+              {pollingPaused ? (
+                <Button secondary icon="refresh-outline" onPress={() => setPollingPaused(false)}>
+                  {sw ? 'Endelea kuthibitisha' : 'Resume payment checks'}
+                </Button>
+              ) : null}
+              <Button
+                secondary
+                onPress={() => {
+                  setPollingPaused(true);
+                  setPhase('result');
+                }}
+              >
+                {sw
+                  ? 'Sitasha — nitathibitisha baadaye'
+                  : 'Stop waiting · I will check later'}
+              </Button>
+              <Button secondary onPress={() => setPhase('form')}>
+                {sw ? 'Badilisha namba' : 'Use a different number or amount'}
+              </Button>
+              <Body muted>
+                {sw
+                  ? 'Usitume malipo mawili kwa namba moja kwa Wakati mmoja.'
+                  : 'Never send two prompts to the same phone at once.'}
+              </Body>
+            </>
+          ) : phase === 'card' && donation ? (
+            gift?.accessCode ? (
+              <CardCheckout
+                accessCode={gift.accessCode}
+                checkoutUrl={gift.checkoutUrl}
+                onFinished={() => {
+                  setPhase('result');
+                  checkNow();
+                }}
+                onEvent={(event: CardEvent, message?: string) => {
+                  if (event === 'success') {
+                    setPhase('result');
+                    checkNow();
+                    return;
+                  }
+                  if (event === 'cancelled') {
+                    setPhase('result');
+                    return;
+                  }
+                  setError(message || 'The secure checkout could not load. Try the hosted page below.');
+                }}
+              />
+            ) : (
+              <>
+                <Body muted>
+                  {sw
+                    ? 'Malipo ya kadi hayapatikani bado. Angalia hali au anza nyingine.'
+                    : 'The card checkout is not open yet. Check the payment status or start another gift.'}
+                </Body>
+                <Button secondary onPress={() => setPhase('result')}>
+                  {sw ? 'Angalia hali' : 'Check status'}
+                </Button>
+              </>
+            )
+          ) : (
+            resultView()
           )}
           {error ? <Text style={styles.error}>{error}</Text> : null}
         </Sheet>
@@ -534,6 +736,9 @@ export function DonationHistory() {
               {item.method === 'mpesa' ? 'M-Pesa' : 'Card'} ·{' '}
               {new Date(item.createdAt).toLocaleDateString()}
             </Body>
+            {item.status === 'failed' && item.failureReason ? (
+              <Body muted>{item.failureReason}</Body>
+            ) : null}
             <Text style={{ fontFamily: fonts.body, fontSize: 10, color: colors.muted }}>
               {item.reference}
             </Text>

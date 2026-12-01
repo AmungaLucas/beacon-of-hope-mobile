@@ -117,6 +117,7 @@ export interface Donation {
   method: 'mpesa' | 'card';
   status: 'pending' | 'success' | 'failed' | 'reversed';
   reference: string | null;
+  failureReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
