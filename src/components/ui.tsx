@@ -98,9 +98,17 @@ export function Title({
   const { styles } = useUi();
   return <Text style={[styles.title, style]}>{children}</Text>;
 }
-export function Body({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
+export function Body({
+  children,
+  muted = false,
+  style,
+}: {
+  children: ReactNode;
+  muted?: boolean;
+  style?: StyleProp<import('react-native').TextStyle>;
+}) {
   const { colors, styles } = useUi();
-  return <Text style={[styles.body, muted && { color: colors.muted }]}>{children}</Text>;
+  return <Text style={[styles.body, muted && { color: colors.muted }, style]}>{children}</Text>;
 }
 export function Button({
   children,
@@ -128,6 +136,7 @@ export function Button({
       testID={testID}
       style={({ pressed }) => [
         styles.button,
+        { alignSelf: 'stretch' },
         secondary && styles.secondary,
         (disabled || busy) && { opacity: 0.5 },
         pressed && { opacity: 0.8 },
@@ -202,7 +211,11 @@ export function LanguageSwitch({ bibleOnly = false }: { bibleOnly?: boolean }) {
 export function Input(props: TextInputProps) {
   const { styles } = useUi();
   return (
-    <TextInput placeholderTextColor="#8B938A" {...props} style={[styles.input, props.style]} />
+    <TextInput
+      placeholderTextColor="#8B938A"
+      {...props}
+      style={[styles.input, { alignSelf: 'stretch' }, props.style]}
+    />
   );
 }
 export function Empty({
@@ -231,12 +244,14 @@ export function Sheet({
   title,
   children,
   footer,
+  center = false,
 }: {
   footer?: ReactNode;
   visible: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
+  center?: boolean;
 }) {
   const { styles } = useUi();
   return (
@@ -253,15 +268,25 @@ export function Sheet({
         />
         <SafeAreaView edges={['bottom']} style={styles.sheet}>
           <View style={styles.sheetHandle} />
-          <View style={styles.row}>
-            <Text style={styles.sheetTitle}>{title}</Text>
-            <IconButton name="close" onPress={onClose} label="Close" />
+          <View style={[styles.row, center && { justifyContent: 'center' }]}>
+            <Text style={[styles.sheetTitle, center && { textAlign: 'center' }]}>{title}</Text>
+            {center ? (
+              <View style={{ position: 'absolute', right: 0 }}>
+                <IconButton name="close" onPress={onClose} label="Close" />
+              </View>
+            ) : (
+              <IconButton name="close" onPress={onClose} label="Close" />
+            )}
           </View>
           <ScrollView
             key={title}
             style={{ flexShrink: 1 }}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 16, gap: 16 }}
+            contentContainerStyle={{
+              paddingBottom: 16,
+              gap: 16,
+              ...(center ? { alignItems: 'center' } : null),
+            }}
           >
             {children}
           </ScrollView>

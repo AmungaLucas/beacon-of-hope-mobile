@@ -161,8 +161,10 @@ export function Giving() {
   }, []);
   useLiveRefresh(refreshPayment, {
     enabled: gift?.donation.status === 'pending' && !pollingPaused && phase !== 'card',
-    intervalMs: 15000,
-    maxAttempts: 20,
+    // Fast checks: the poller fires immediately when the attempt starts and
+    // then every 5s, so a completed M-Pesa prompt confirms within seconds.
+    intervalMs: 5000,
+    maxAttempts: 48,
     onLimit: () => setPollingPaused(true),
     onError: () =>
       setError(
@@ -244,12 +246,12 @@ export function Giving() {
         <>
           <Icon name="checkmark-circle-outline" size={42} color={colors.green} />
           <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
-          <Body>
+          <Body style={{ textAlign: 'center' }}>
             {sw
               ? 'Zawadi yako imethibitishwa. Asante kwa kuchocholea huduma hii.'
               : 'Your gift has been confirmed. Thank you for helping this ministry grow.'}
           </Body>
-          <Body muted>
+          <Body muted style={{ textAlign: 'center' }}>
             {sw ? 'Kumbukumbu' : 'Reference'}: {donation.reference}
           </Body>
           <Button
@@ -277,11 +279,11 @@ export function Giving() {
         <>
           <Icon name="alert-circle-outline" size={42} color={colors.muted} />
           <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
-          <Body>{failureText}</Body>
-          <Body muted>
+          <Body style={{ textAlign: 'center' }}>{failureText}</Body>
+          <Body muted style={{ textAlign: 'center' }}>
             {sw ? 'Hakuna zawadi iliyorekodiwa.' : 'No successful donation has been recorded.'}
           </Body>
-          <Body muted>
+          <Body muted style={{ textAlign: 'center' }}>
             {sw ? 'Kumbukumbu' : 'Reference'}: {donation.reference}
           </Body>
           <Button
@@ -299,7 +301,7 @@ export function Giving() {
       <>
         <Icon name="time-outline" size={42} color={colors.muted} />
         <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
-        <Body>
+        <Body style={{ textAlign: 'center' }}>
           {gift?.message ||
             (donation.method === 'mpesa'
               ? sw
@@ -309,24 +311,20 @@ export function Giving() {
                 ? 'Kamilisha malipo katika ukurasa salama wa Paystack.'
                 : 'Finish your payment in Paystack’s secure checkout.')}
         </Body>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          {!pollingPaused ? (
-            <ActivityIndicator size="small" color={colors.green} />
-          ) : null}
-          <Body muted>
-            {pollingPaused
+        {!pollingPaused ? <ActivityIndicator size="small" color={colors.green} /> : null}
+        <Body muted style={{ textAlign: 'center' }}>
+          {pollingPaused
+            ? sw
+              ? 'Malipo bado yanasubiri. Thibitisha ukiwa tayari.'
+              : 'This payment is still pending. Resume checks when you are ready.'
+            : checking
               ? sw
-                ? 'Malipo bado yanasubiri. Thibitisha ukiwa tayari.'
-                : 'This payment is still pending. Resume checks when you are ready.'
-              : checking
-                ? sw
-                  ? 'Inathibitisha…'
-                  : 'Verifying your payment…'
-                : sw
-                  ? 'Hali hujasasishwa yenyewe.'
-                  : 'Status updates automatically.'}
-          </Body>
-        </View>
+                ? 'Inathibitisha…'
+                : 'Verifying your payment…'
+              : sw
+                ? 'Hali hujasasishwa yenyewe.'
+                : 'Status updates automatically.'}
+        </Body>
         {pollingPaused ? (
           <Button secondary icon="refresh-outline" onPress={() => setPollingPaused(false)}>
             {sw ? 'Endelea kuthibitisha' : 'Resume payment checks'}
@@ -346,7 +344,7 @@ export function Giving() {
         >
           {sw ? 'Anza nyingine' : 'Start another gift'}
         </Button>
-        <Body muted>
+        <Body muted style={{ textAlign: 'center' }}>
           {sw ? 'Kumbukumbu' : 'Reference'}: {donation.reference}
         </Body>
       </>
@@ -500,11 +498,12 @@ export function Giving() {
                       : 'Your gift'
           }
           onClose={closeSheet}
+          center
         >
           {phase === 'form' ? (
             <>
               <Title style={{ fontSize: 30 }}>KES {Number(amount || 0).toLocaleString()}</Title>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch' }}>
                 {(['mpesa', 'card'] as const).map((value) => (
                   <Pressable
                     accessibilityRole="button"
@@ -545,13 +544,15 @@ export function Giving() {
                   onChangeText={setEmail}
                 />
               )}
-              <Body muted>
+              <Body muted style={{ textAlign: 'center' }}>
                 {method === 'mpesa'
                   ? 'Safaricom will ask you to confirm the amount on your phone. Your M-Pesa PIN stays with Safaricom.'
-                  : 'Enter card details directly in Paystack’s secure checkout. Beacon of Hope does not receive your card number or security code.'}
+                  : 'Card details are entered right here in this sheet — Paystack’s secure card box opens below. Beacon of Hope never sees your card number.'}
               </Body>
               {!capabilities[method] ? (
-                <Body muted>This payment method is not available yet.</Body>
+                <Body muted style={{ textAlign: 'center' }}>
+                  This payment method is not available yet.
+                </Body>
               ) : null}
               <Button disabled={!capabilities[method]} busy={busy} onPress={() => void give()}>
                 {method === 'mpesa'
@@ -559,35 +560,35 @@ export function Giving() {
                     ? 'Tuma ombi la M-Pesa'
                     : 'Request M-Pesa prompt'
                   : sw
-                    ? 'Endelea kulipa kadi'
-                    : 'Continue to card checkout'}
+                    ? 'Lipa kadi hapa'
+                    : 'Pay with card here'}
               </Button>
             </>
           ) : phase === 'mpesa' && donation ? (
             <>
               <Icon name="phone-portrait-outline" size={42} color={colors.green} />
               <Title style={{ fontSize: 30 }}>KES {donation.amount.toLocaleString()}</Title>
-              <Body>
+              <Body style={{ textAlign: 'center' }}>
                 {sw
                   ? `Safaricom imetuma ombi kwa ${phone}. Ingiza PIN yako ya M-Pesa kuthibitisha.`
                   : `Safaricom has sent a prompt to ${phone}. Enter your M-Pesa PIN to confirm KES ${donation.amount.toLocaleString()}.`}
               </Body>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                {pollingPaused ? null : <ActivityIndicator size="small" color={colors.green} />}
-                <Body muted>
-                  {pollingPaused
+              <Body muted style={{ textAlign: 'center' }}>
+                {pollingPaused
+                  ? sw
+                    ? 'Ombi bado linaendesha. Thibitisha ukiwa tayari.'
+                    : 'The request is still open. Resume checks when you are ready.'
+                  : checking
                     ? sw
-                      ? 'Ombi bado linaendesha. Thibitisha ukiwa tayari.'
-                      : 'The request is still open. Resume checks when you are ready.'
-                    : checking
-                      ? sw
-                        ? 'Inathibitisha…'
-                        : 'Verifying your payment…'
-                      : sw
-                        ? 'Tunasubiri jibu la Safaricom. Hali hujasasishwa yenyewe.'
-                        : 'Waiting for Safaricom’s answer. Status updates automatically.'}
-                </Body>
-              </View>
+                      ? 'Inathibitisha…'
+                      : 'Verifying your payment…'
+                    : sw
+                      ? 'Tunathibitisha kila sekunde chache. Hali hujasasishwa yenyewe.'
+                      : 'Checking with Safaricom every few seconds — status updates automatically.'}
+              </Body>
+              {!pollingPaused ? (
+                <ActivityIndicator size="small" color={colors.green} />
+              ) : null}
               {pollingPaused ? (
                 <Button secondary icon="refresh-outline" onPress={() => setPollingPaused(false)}>
                   {sw ? 'Endelea kuthibitisha' : 'Resume payment checks'}
@@ -607,7 +608,7 @@ export function Giving() {
               <Button secondary onPress={() => setPhase('form')}>
                 {sw ? 'Badilisha namba' : 'Use a different number or amount'}
               </Button>
-              <Body muted>
+              <Body muted style={{ textAlign: 'center' }}>
                 {sw
                   ? 'Usitume malipo mawili kwa namba moja kwa Wakati mmoja.'
                   : 'Never send two prompts to the same phone at once.'}
@@ -637,7 +638,7 @@ export function Giving() {
               />
             ) : (
               <>
-                <Body muted>
+                <Body muted style={{ textAlign: 'center' }}>
                   {sw
                     ? 'Malipo ya kadi hayapatikani bado. Angalia hali au anza nyingine.'
                     : 'The card checkout is not open yet. Check the payment status or start another gift.'}
@@ -650,7 +651,9 @@ export function Giving() {
           ) : (
             resultView()
           )}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? (
+            <Text style={[styles.error, { textAlign: 'center', alignSelf: 'stretch' }]}>{error}</Text>
+          ) : null}
         </Sheet>
       </Screen>
     </KeyboardAvoidingView>

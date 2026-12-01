@@ -18,12 +18,14 @@ function checkoutOrigin() {
   }
 }
 
-// inline.js resumes an open transaction by its access_code; no keys are
-// embedded in the page. Results travel back over the webview message bridge.
+// inline.js v2 resumes an open transaction by its access code; no keys are
+// embedded in the page. v2's signature is resumeTransaction(accessCode,
+// callbacks) — verified against the live checkout. Results travel back over
+// the webview message bridge.
 function inlinePage(accessCode: string) {
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="https://js.paystack.co/v1/inline.js"></script>
+<script src="https://js.paystack.co/v2/inline.js"></script>
 <style>html,body{margin:0;padding:0;background:transparent}</style></head>
 <body><script>
 function post(msg) {
@@ -31,11 +33,14 @@ function post(msg) {
 }
 window.onload = function () {
   try {
-    PaystackPop.resumeTransaction({
-      accessCode: ${JSON.stringify(accessCode)},
-      onSuccess: function (t) { post({ event: 'success', reference: t && t.reference }); },
-      onCancel: function () { post({ event: 'cancelled' }); },
-    });
+    new PaystackPop().resumeTransaction(
+      ${JSON.stringify(accessCode)},
+      {
+        onSuccess: function (t) { post({ event: 'success', reference: t && t.reference }); },
+        onCancel: function () { post({ event: 'cancelled' }); },
+        onError: function (e) { post({ event: 'error', message: String((e && e.message) || e) }); },
+      },
+    );
     post({ event: 'ready' });
   } catch (e) {
     post({ event: 'error', message: String((e && e.message) || e) });
@@ -79,8 +84,8 @@ export function CardCheckout({
     if (payload.event === 'error') onEvent('error', payload.message);
   }
   return (
-    <View style={{ gap: 14 }}>
-      <View style={{ height: 430 }}>
+    <View style={{ gap: 14, alignSelf: 'stretch' }}>
+      <View style={{ height: 430, alignSelf: 'stretch' }}>
         <WebView
           originWhitelist={['*']}
           source={{ html: inlinePage(accessCode), baseUrl: checkoutOrigin() }}
@@ -94,7 +99,7 @@ export function CardCheckout({
       </View>
       {checkoutUrl ? (
         <>
-          <Body muted>
+          <Body muted style={{ textAlign: 'center' }}>
             Card box not loading? Open Paystack’s hosted secure page instead — you will be
             returned here.
           </Body>
