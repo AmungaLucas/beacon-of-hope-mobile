@@ -11,7 +11,11 @@ function getBiblePaths(projectRoot, paths = path) {
 
 function prepareBible(projectRoot, mode = process.env.BHOPE_BIBLE_MODE) {
   const files = getBiblePaths(projectRoot);
-  if (mode === 'sample' || !fs.existsSync(files.source)) return files.sample;
+  if (mode === 'sample') return files.sample;
+  if (!fs.existsSync(files.source)) {
+    // No developer-local import: use the committed licensed text when present.
+    return fs.existsSync(files.destination) ? files.destination : files.sample;
+  }
   const contents = fs.readFileSync(files.source);
   if (
     fs.existsSync(files.destination) &&

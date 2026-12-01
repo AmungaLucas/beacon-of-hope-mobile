@@ -20,7 +20,6 @@ yarn-error.*
 .env.*
 !.env.example
 .local/
-assets/private-bible/
 *.xml
 *.sqlite
 *.sqlite-*
