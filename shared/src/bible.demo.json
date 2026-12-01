@@ -1,0 +1,284 @@
+{
+  "fingerprint": "bhope-public-domain-sample-v2",
+  "sample": true,
+  "versions": [
+    {
+      "id": "en",
+      "name": "English sample · KJV",
+      "copyright": "Public domain KJV text. Development sample, not NIV."
+    },
+    {
+      "id": "sw",
+      "name": "Kiswahili sample",
+      "copyright": "Original development renderings by Beacon of Hope. Not SRUV. Import the supplied XML for SRUV."
+    }
+  ],
+  "verses": [
+    {
+      "version": "en",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 1,
+      "text": "The LORD is my shepherd; I shall not want."
+    },
+    {
+      "version": "en",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 2,
+      "text": "He maketh me to lie down in green pastures: he leadeth me beside the still waters."
+    },
+    {
+      "version": "en",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 3,
+      "text": "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake."
+    },
+    {
+      "version": "en",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 4,
+      "text": "Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with me; thy rod and thy staff they comfort me."
+    },
+    {
+      "version": "en",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 5,
+      "text": "Thou preparest a table before me in the presence of mine enemies: thou anointest my head with oil; my cup runneth over."
+    },
+    {
+      "version": "en",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 6,
+      "text": "Surely goodness and mercy shall follow me all the days of my life: and I will dwell in the house of the LORD for ever."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 3,
+      "verse": 16,
+      "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life."
+    },
+    {
+      "version": "en",
+      "bookId": 50,
+      "chapter": 4,
+      "verse": 6,
+      "text": "Be careful for nothing; but in every thing by prayer and supplication with thanksgiving let your requests be made known unto God."
+    },
+    {
+      "version": "en",
+      "bookId": 50,
+      "chapter": 4,
+      "verse": 7,
+      "text": "And the peace of God, which passeth all understanding, shall keep your hearts and minds through Christ Jesus."
+    },
+    {
+      "version": "sw",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 1,
+      "text": "Bwana ndiye mchungaji wangu; ninapata ninachohitaji katika utunzaji wake."
+    },
+    {
+      "version": "sw",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 2,
+      "text": "Ananipumzisha penye malisho ya kijani na kuniongoza karibu na maji yenye utulivu."
+    },
+    {
+      "version": "sw",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 3,
+      "text": "Anahuisha nafsi yangu na kuniongoza katika njia za haki kwa ajili ya jina lake."
+    },
+    {
+      "version": "sw",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 4,
+      "text": "Hata nikipita katika bonde la giza, sitaogopa, kwa sababu wewe uko nami; mwongozo wako unanifariji."
+    },
+    {
+      "version": "sw",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 5,
+      "text": "Unaniandalia meza mbele ya wanaonipinga; unanipokea kwa ukarimu na kunijaza baraka."
+    },
+    {
+      "version": "sw",
+      "bookId": 19,
+      "chapter": 23,
+      "verse": 6,
+      "text": "Wema na upendo wako vitafuatana nami katika maisha yangu yote, nami nitakaa katika nyumba yako kwa siku nyingi."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 3,
+      "verse": 16,
+      "text": "Mungu aliupenda ulimwengu hata akamtoa Mwana wake wa pekee, ili kila anayemwamini apate uzima wa milele badala ya kupotea."
+    },
+    {
+      "version": "sw",
+      "bookId": 50,
+      "chapter": 4,
+      "verse": 6,
+      "text": "Badala ya kubaki katika wasiwasi, mwelezeni Mungu mahitaji yenu kwa sala na shukrani."
+    },
+    {
+      "version": "sw",
+      "bookId": 50,
+      "chapter": 4,
+      "verse": 7,
+      "text": "Amani ya Mungu, iliyo juu ya ufahamu wetu, italinda mioyo na mawazo yenu katika Kristo Yesu."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 1,
+      "text": "In the beginning was the Word, and the Word was with God, and the Word was God."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 2,
+      "text": "The same was in the beginning with God."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 3,
+      "text": "All things were made by him; and without him was not any thing made that was made."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 4,
+      "text": "In him was life; and the life was the light of men."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 5,
+      "text": "And the light shineth in darkness; and the darkness comprehended it not."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 6,
+      "text": "There was a man sent from God, whose name was John."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 7,
+      "text": "The same came for a witness, to bear witness of the Light, that all men through him might believe."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 8,
+      "text": "He was not that Light, but was sent to bear witness of that Light."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 9,
+      "text": "That was the true Light, which lighteth every man that cometh into the world."
+    },
+    {
+      "version": "en",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 10,
+      "text": "He was in the world, and the world was made by him, and the world knew him not."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 1,
+      "text": "Hapo mwanzo Neno alikuwapo. Neno alikuwa pamoja na Mungu, naye Neno alikuwa Mungu."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 2,
+      "text": "Tangu mwanzo alikuwa pamoja na Mungu."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 3,
+      "text": "Vitu vyote viliumbwa kupitia kwake; hakuna kilichoumbwa bila yeye."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 4,
+      "text": "Uzima ulikuwa ndani yake, nao uzima huo ulikuwa mwanga kwa watu."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 5,
+      "text": "Mwanga unangaa gizani, na giza halikuuelewa."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 6,
+      "text": "Kulikuwa na mtu aliyetumwa na Mungu, aliyeitwa Yohana."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 7,
+      "text": "Alikuja kutoa ushuhuda kuhusu mwanga, ili watu wote waamini kupitia ushuhuda wake."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 8,
+      "text": "Yeye mwenyewe hakuwa ule mwanga; alikuja kuushuhudia mwanga."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 9,
+      "text": "Neno alikuwa mwanga wa kweli, unaomwangazia kila mtu anayekuja ulimwenguni."
+    },
+    {
+      "version": "sw",
+      "bookId": 43,
+      "chapter": 1,
+      "verse": 10,
+      "text": "Alikuwapo ulimwenguni, nao ulimwengu uliumbwa kupitia kwake, lakini ulimwengu haukumtambua."
+    }
+  ]
+}

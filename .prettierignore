@@ -1,0 +1,9 @@
+node_modules
+.local
+.expo
+dist
+web-build
+package-lock.json
+assets/private-bible
+
+src/lib/editor-runtime.generated.ts
