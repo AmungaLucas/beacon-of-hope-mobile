@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseVpl, validateCanon } from './bible-vpl.mjs';
+import offlinePack from '../config/offline-pack.cjs';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const inputDirectory = path.resolve(
@@ -49,7 +50,7 @@ const pack = {
 };
 const destination = path.join(projectRoot, 'assets/bibles/offline.json');
 await mkdir(path.dirname(destination), { recursive: true });
-await writeFile(destination, JSON.stringify(pack));
+await writeFile(destination, JSON.stringify(offlinePack.chunkOfflineBible(pack)));
 const sampleVerses = verses.filter(
   (verse) =>
     (verse.bookId === 19 && verse.chapter === 23) ||

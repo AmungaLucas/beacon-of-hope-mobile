@@ -6,9 +6,7 @@ const { createHash } = require('node:crypto');
 
 test('all three shipped open editions contain the complete canon and a reproducible fingerprint', async () => {
   const { validateCanon } = await import('../scripts/bible-vpl.mjs');
-  const pack = JSON.parse(
-    fs.readFileSync(path.join(__dirname, '../assets/bibles/offline.json'), 'utf8'),
-  );
+  const pack = require('../assets/bibles/offline.js');
   assert.equal(pack.sample, false);
   assert.equal(pack.schemaVersion, 2);
   assert.deepEqual(
@@ -53,4 +51,19 @@ test('a partial source cannot be published as a full offline Bible', async () =>
   const { parseVpl, validateCanon } = await import('../scripts/bible-vpl.mjs');
   const partial = parseVpl('GEN 1:1 Only a sample', 'fixture');
   assert.throws(() => validateCanon(partial.verses), /Incomplete Bible/);
+});
+
+test('Song of Solomon publisher codes resolve to the same canonical book', async () => {
+  const { parseVpl } = await import('../scripts/bible-vpl.mjs');
+  for (const code of ['SOL', 'SNG']) {
+    const { verses } = parseVpl(`${code} 1:1 First\n${code} 8:14 Last`, 'fixture');
+    assert.deepEqual(
+      verses.map((verse) => verse.bookId),
+      [22, 22],
+    );
+    assert.deepEqual(
+      verses.map((verse) => verse.chapter),
+      [1, 8],
+    );
+  }
 });

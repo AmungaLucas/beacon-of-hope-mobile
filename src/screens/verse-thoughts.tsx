@@ -3,7 +3,7 @@
 // render as cards with like / reply actions (one flattened level), and the
 // composer sits pinned at the bottom like a chat: text field + send button.
 // Guests read; members publish; offline drafts queue and replay when online.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,7 +22,7 @@ import {
 import { Body, Icon, Label, fonts, Screen, useUi } from '../components/ui';
 
 export default function VerseThoughts() {
-  const { colors, styles } = useUi();
+  const { colors } = useUi();
   const insets = useSafeAreaInsets();
   const params = (useRoute().params ?? {}) as VerseThoughtsParams;
   const { language, user } = useApp();
@@ -51,7 +51,6 @@ export default function VerseThoughts() {
     } finally {
       setLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.bookId, params.chapter, params.verse, sw]);
 
   useFocusEffect(
@@ -59,10 +58,6 @@ export default function VerseThoughts() {
       void load();
     }, [load]),
   );
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   async function like(record: ThoughtRecord) {
     // Optimistic: flip immediately, revert if the network disagrees.

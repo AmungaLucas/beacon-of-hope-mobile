@@ -253,9 +253,7 @@ test('a failed import rolls back without deleting the previously readable Bible 
 
 test('the shipped pack reads from Genesis to Revelation offline, including every book and chapter', async (t) => {
   const { raw, load } = harness(t);
-  const pack = JSON.parse(
-    fs.readFileSync(path.join(__dirname, '../assets/bibles/offline.json'), 'utf8'),
-  );
+  const pack = require('../assets/bibles/offline.js');
   const storage = load(pack);
   await storage.initializeStorage();
   for (const language of ['en', 'sw']) {
@@ -297,6 +295,43 @@ test('the shipped pack reads from Genesis to Revelation offline, including every
     (await storage.getPassage({ bookId: 43, chapter: 3, verseStart: 16 }, 'kjv'))[0].version,
     'kjv',
   );
+  // Song of Solomon / Song of Songs uses canonical book 22 in each edition.
+  for (const edition of pack.versions) {
+    assert.deepEqual(
+      Array.from(await storage.getAvailableChapters(22, edition.id)),
+      [1, 2, 3, 4, 5, 6, 7, 8],
+    );
+    for (const [index, count] of [17, 17, 11, 16, 16, 13, 13, 14].entries()) {
+      const verses = await storage.getPassage({ bookId: 22, chapter: index + 1 }, edition.id);
+      assert.equal(verses.length, count, `${edition.id} Song of Solomon ${index + 1}`);
+      assert(verses.every((verse) => verse.version === edition.id && verse.text.trim()));
+    }
+    for (const alias of ['Song of Solomon', 'Song of Songs', 'Wimbo Ulio Bora']) {
+      const reference = extractReferences(`${alias} 1:1-3`)[0];
+      assert.equal(reference?.bookId, 22, alias);
+      assert.equal((await storage.getPassage(reference, edition.id)).length, 3);
+    }
+  }
+});
+
+test('a missing verse gives a useful import error and preserves the existing Bible and notes', async (t) => {
+  const h = harness(t);
+  const initial = h.load();
+  const note = {
+    id: 'keep-note',
+    title: 'Keep',
+    body: 'My note',
+    updatedAt: '2026-12-05T10:00:00Z',
+  };
+  await initial.saveNote(note);
+  for (const invalid of [undefined, null, {}]) {
+    const broken = fixturePack();
+    broken.fingerprint = 'invalid-pack';
+    broken.verses[10] = invalid;
+    await assert.rejects(h.load(broken).initializeStorage(), /invalid verse at row 11/);
+    assert.equal(h.raw.prepare('SELECT COUNT(*) AS total FROM verses').get().total, 28);
+    assert.equal((await initial.getNote(note.id)).body, note.body);
+  }
 });
 
 test('online editions fetch long explicit ranges in complete 40-verse windows', async (t) => {

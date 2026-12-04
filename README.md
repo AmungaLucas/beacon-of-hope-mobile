@@ -18,10 +18,14 @@ The app opens in Expo Go without running the API: daily devotionals, Bible readi
 ## Offline Bible library
 
 A fresh clone includes the full **World English Bible (WEB)**, **King James Version
-(KJV)** and **Biblica® Open Kiswahili (Neno / ONEN)** in `assets/bibles/offline.json`. Each contains
+(KJV)** and **Biblica® Open Kiswahili (Neno / ONEN)** in `assets/bibles/offline.json`, loaded through `assets/bibles/offline.js`. Each contains
 66 books and 1,189 chapters. No XML imports, account, API key or first-time
 network download are needed to read them. The small development sample is
 used only when `BHOPE_BIBLE_MODE=sample` is explicitly selected.
+
+The pack stores verses in chunks of at most 16,000 entries and assembles them
+at runtime. This avoids a Hermes large-array bug during startup while keeping
+all 93,303 verses, their numbering and the content fingerprint unchanged.
 
 Translation IDs (`web`, `onen`) are separate from interface languages (`en`,
 `sw`). Scripture popups, search, range selection and devotional/journey
@@ -41,9 +45,8 @@ first launch. Expo Go still needs to load the development bundle from Metro;
 keep the computer and phone connected to the same Wi-Fi while testing with
 internet access disabled. Once the app is open, reading does not call the API.
 
-NIV and The Message are intended to use a licensed online API and are not
-bundled in the offline pack. This change does not configure or verify their
-provider access.
+NIV, Amplified (AMP) and New Living Translation (NLT) use the online API and
+are not bundled in the offline pack. They require provisioned server access.
 See [docs/BIBLE-IMPORT.md](docs/BIBLE-IMPORT.md) for reproducible imports,
 source checksums and offline verification, and
 [docs/BIBLE-LICENSES.md](docs/BIBLE-LICENSES.md) for attribution.

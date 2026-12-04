@@ -13,11 +13,15 @@ export async function importOfflineBible(connection: SQLiteDatabase, pack: Bible
   )
     throw new Error('The offline Bible pack is missing or invalid. Update the app and try again.');
 
+  if (pack.versions.some((version) => !version || typeof version.id !== 'string' || !version.id))
+    throw new Error('The offline Bible pack contains an invalid edition.');
   const expected = new Map(pack.versions.map((version) => [version.id, 0]));
   if (expected.size !== pack.versions.length)
     throw new Error('The offline Bible pack contains duplicate edition IDs.');
-  for (const verse of pack.verses) {
+  for (let index = 0; index < pack.verses.length; index++) {
+    const verse = pack.verses[index];
     if (
+      !verse ||
       !expected.has(verse.version) ||
       !Number.isInteger(verse.bookId) ||
       verse.bookId < 1 ||
@@ -29,7 +33,9 @@ export async function importOfflineBible(connection: SQLiteDatabase, pack: Bible
       typeof verse.text !== 'string' ||
       !verse.text.trim()
     )
-      throw new Error('The offline Bible pack contains an invalid verse.');
+      throw new Error(
+        `The offline Bible pack contains an invalid verse at row ${index + 1}. Update the app and try again.`,
+      );
     expected.set(verse.version, expected.get(verse.version)! + 1);
   }
   if ([...expected.values()].some((count) => count === 0))

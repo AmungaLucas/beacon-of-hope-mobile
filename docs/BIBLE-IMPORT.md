@@ -2,7 +2,12 @@
 
 The production/default pack is committed at `assets/bibles/offline.json`.
 A plain clone and a normal Expo/EAS build include all three complete open editions.
-Metro resolves that file directly within the mobile project root. A missing
+Metro resolves `assets/bibles/offline.js` within the mobile project root. The
+loader assembles the JSON's `verseChunks` into the normal `BibleData.verses`
+array at runtime. Each literal has at most 16,000 verses: a single literal
+containing all 93,303 rows can trigger an out-of-bounds store in older Hermes
+builds ([upstream issue](https://github.com/meta/hermes/issues/2238)). No wording,
+ordering, attribution or import fingerprint changes with this packaging fix. A missing
 or invalid pack fails the build instead of silently shipping a sample.
 
 The former `.local/bible.json` override is ignored. The old private NIV/SRUV
@@ -53,13 +58,14 @@ script or the mobile SQLite import.
 npm test
 npm run typecheck
 npm run lint
-npx expo export --platform android --no-bytecode --output-dir .local/android-bible-check
+npx expo export --platform android --output-dir .local/android-bible-check
 ```
 
 Storage tests use real local SQLite with network access unavailable to the
 reader. They cover first installation, restart, incomplete-import repair,
 aliases/ranges, literal text search, import rollback and preservation of notes,
-preferences and saved text. The shipped-pack test checks all three complete canons. Online passage tests
+preferences and saved text. The shipped-pack test checks all three complete canons,
+chunk boundaries and every Song of Solomon chapter in all editions. Online passage tests
 use simulated API responses and verify large ranges, whole chapters and
 unprovisioned-edition errors without contacting a Bible provider.
 
@@ -70,15 +76,15 @@ then switch between the reader, a detected note reference and saved verses.
 For a standalone app, enable airplane mode before its first launch. For Expo
 Go, first load the development app from Metro; disable internet while keeping
 local Wi-Fi to Metro if it needs to reload. These open editions need no server
-or account. Full text of NIV/The Message remains outside this offline pack.
+or account. Full text of NIV, Amplified and NLT remains outside this offline pack.
 
 
 ## Online editions
 
-The existing App NIV and The Message selections are preserved. These use the
+The App NIV, Amplified and NLT selections are preserved. These use the
 server's `/api/v1/bible/passage` endpoint and require the edition to be enabled
-for the server's provider account. The Message returns its provisioning error
-until configured; the app never substitutes another translation's wording.
+for the server's provider account. The app never substitutes another
+translation's wording when an online edition is unavailable.
 Online reads request only the selected passage in windows of at most 40
 verses. A previously cached single verse cannot truncate a whole chapter.
 Word searches use the offline texts; online searches accept Scripture

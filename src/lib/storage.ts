@@ -5,6 +5,21 @@ import { getBibleVersion } from './bible-catalog';
 import { books, isApiBibleVersion } from '@bhope/shared';
 import { fetchApiPassage } from './api-bible';
 import { importOfflineBible } from './bible-store';
+import {
+  deleteThought as apiDeleteThought,
+  editThought as apiEditThought,
+  fetchThoughtChapter,
+  fetchThoughtSummary,
+  fetchThoughtVerse,
+  likeThought as apiLikeThought,
+  postThought as apiPostThought,
+  reportThought as apiReportThought,
+  syncThoughtDrafts,
+  type ThoughtChapter,
+  type ThoughtDraftInput,
+  type ThoughtItem,
+  type ThoughtSummary,
+} from './api';
 export { getBibleVersion, getBibleLanguage, getSavedVerseLanguage } from './bible-catalog';
 export { bible };
 export interface Bookmark extends Verse {
@@ -158,24 +173,8 @@ export async function toggleBookmark(verse: Verse) {
   return !exists;
 }
 
-
 // --- Community verse thoughts: public conversation cached locally, drafts
 // written offline are queued and replayed the next time the app is online. ---
-import {
-  deleteThought as apiDeleteThought,
-  editThought as apiEditThought,
-  fetchThoughtChapter,
-  fetchThoughtSummary,
-  fetchThoughtVerse,
-  likeThought as apiLikeThought,
-  postThought as apiPostThought,
-  reportThought as apiReportThought,
-  syncThoughtDrafts,
-  type ThoughtChapter,
-  type ThoughtDraftInput,
-  type ThoughtItem,
-  type ThoughtSummary,
-} from './api';
 function randomUUID(): string {
   // Draft identity only: the server deduplicates per account, so a
   // random v4-shaped string is sufficient for offline thought drafts.
