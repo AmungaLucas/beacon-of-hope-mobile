@@ -6,7 +6,7 @@ import { devotionalText, filterDevotionals, formatReference, type Devotional } f
 import { api } from '../lib/api';
 import { useLiveRefresh } from '../lib/use-live-refresh';
 import { useApp } from '../lib/context';
-import { getPassage } from '../lib/storage';
+import { getPassage, syncThoughtQueue } from '../lib/storage';
 import {
   backfillYesterday,
   fetchJourneyStatus,
@@ -30,6 +30,7 @@ import {
   streakCopy,
   type MoodDay,
 } from '../lib/journey-kit';
+import { pickVerseOfDay, type VerseOfDay } from '../lib/verse-of-the-day';
 import { Body, fonts, Icon, Label, Screen, Title, useUi, type IconName } from '../components/ui';
 export default function Today() {
   const { colors, styles } = useUi();
@@ -47,6 +48,7 @@ export default function Today() {
         const items = await api<Devotional[]>('/devotionals', { signal, cache: 'no-store' });
         if (!signal.aborted && items.length) rememberDevotionals(items);
         void flushOutbox().catch(() => undefined);
+        void syncThoughtQueue().catch(() => undefined);
         try {
           const done = await isJourneyCompleted();
           if (!signal.aborted) setJourneyDone(done);
@@ -73,13 +75,18 @@ export default function Today() {
   );
   const devotionals = filterDevotionals(cachedDevotionals);
   const [verse, setVerse] = useState('');
+  const [verseRef, setVerseRef] = useState<VerseOfDay | null>(null);
   const devotional = devotionals[0];
   const text = devotionalText(devotional, language);
   useEffect(() => {
     let active = true;
-    getPassage({ bookId: 19, chapter: 23, verseStart: 1 }, language)
+    const ref = pickVerseOfDay(moodToday?.mood ?? null);
+    getPassage(ref, language)
       .then((items) => {
-        if (active) setVerse(items[0]?.text ?? '');
+        if (active) {
+          setVerse(items[0]?.text ?? '');
+          setVerseRef(ref);
+        }
       })
       .catch(() => {
         if (active) setVerse('');
@@ -87,7 +94,7 @@ export default function Today() {
     return () => {
       active = false;
     };
-  }, [language]);
+  }, [language, moodToday]);
   const date = new Intl.DateTimeFormat(sw ? 'sw-KE' : 'en-GB', {
     weekday: 'long',
     day: 'numeric',
@@ -315,7 +322,11 @@ export default function Today() {
             <Icon name="leaf-outline" size={19} color={colors.green} />
           </View>
           <Text style={local.verse}>{verse}</Text>
-          <Text style={local.verseCaption}>{sw ? 'ZABURI' : 'PSALM'} 23:1</Text>
+          <Text style={local.verseCaption}>
+            {verseRef
+              ? formatReference({ ...verseRef, verseStart: verseRef.verseStart }, language).toUpperCase()
+              : ''}
+          </Text>
         </View>
       ) : null}
       {devotionals[1] ? (

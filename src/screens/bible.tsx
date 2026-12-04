@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
-import { goBack, type BibleParams } from '../navigation/actions';
+import { goBack, navigate, type BibleParams } from '../navigation/actions';
 import {
   apiBibleVersions,
   books,
@@ -17,7 +17,9 @@ import {
   getBibleVersion,
   getAvailableBooks,
   getAvailableChapters,
+  getChapterThoughtCounts,
   getPassage,
+  getThoughtBadges,
   listBookmarks,
   searchBible,
 } from '../lib/storage';
@@ -71,6 +73,9 @@ export default function BibleScreen() {
   const [rangeStart, setRangeStart] = useState('');
   const [rangeEnd, setRangeEnd] = useState('');
   const [rangeError, setRangeError] = useState('');
+  const [bookBadges, setBookBadges] = useState<Record<number, number>>({});
+  const [verseBadges, setVerseBadges] = useState<Record<number, number>>({});
+  const [chapterBadge, setChapterBadge] = useState(0);
   useFocusEffect(
     useCallback(() => {
       if (params.version) chooseVersion(params.version);
@@ -90,6 +95,21 @@ export default function BibleScreen() {
       }
     }, [params.book, params.chapter, params.verse, params.verseEnd, params.version, chooseVersion]),
   );
+  useEffect(() => {
+    let active = true;
+    void getChapterThoughtCounts(bookId, chapter)
+      .then((counts) => {
+        if (!active) return;
+        const map: Record<number, number> = {};
+        for (const item of counts.verses) map[item.verse] = item.thoughts;
+        setVerseBadges(map);
+        setChapterBadge(counts.contributors);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [bookId, chapter, version, key]);
   useEffect(() => {
     let active = true;
     (async () => {
@@ -134,6 +154,14 @@ export default function BibleScreen() {
         );
         setLoadedKey(key);
       }
+    void getThoughtBadges()
+      .then((summary) => {
+        if (!active) return;
+        const map: Record<number, number> = {};
+        for (const badge of summary.books) map[badge.bookId] = badge.contributors;
+        setBookBadges(map);
+      })
+      .catch(() => undefined);
     })().catch((failure) => {
       if (active) {
         setVerses([]);
@@ -361,6 +389,19 @@ export default function BibleScreen() {
         }}
       />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+        {chapterBadge ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Community thoughts on ${book?.en} ${chapter}`}
+            onPress={() => navigate('VerseThoughts', { bookId, chapter })}
+            style={[styles.chip, { minHeight: 31, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.soft }]}
+          >
+            <Icon name="chatbubbles-outline" size={13} color={colors.green} />
+            <Text style={{ fontFamily: fonts.medium, fontSize: 11, color: colors.ink }}>
+              {chapterBadge} {sw ? 'wachangiaji' : 'contributors'}
+            </Text>
+          </Pressable>
+        ) : null}
         {versionOptions.map((item) => (
           <Pressable
             accessibilityRole="button"
@@ -503,6 +544,22 @@ export default function BibleScreen() {
                         <Icon name="bookmark" size={12} color={colors.green} />
                       </View>
                     ) : null}
+                    {verseBadges[verse.verse] ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Community thoughts on verse ${verse.verse}`}
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          navigate('VerseThoughts', { bookId, chapter, verse: verse.verse });
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingTop: 7 }}
+                      >
+                        <Icon name="chatbubbles-outline" size={13} color={colors.green} />
+                        <Text style={{ fontFamily: fonts.medium, fontSize: 11, color: colors.green }}>
+                          {verseBadges[verse.verse]}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -575,6 +632,14 @@ export default function BibleScreen() {
       <ScriptureSheet
         reference={actions}
         version={version}
+        onOpenThoughts={(ref) => {
+          setActions(null);
+          navigate('VerseThoughts', {
+            bookId: ref.bookId,
+            chapter: ref.chapter,
+            verse: ref.verseStart,
+          });
+        }}
         onClose={() => setActions(null)}
         sourceNoteId={params.sourceNoteId}
         showOpenBible={false}
@@ -625,6 +690,14 @@ export default function BibleScreen() {
               <Text style={{ fontFamily: fonts.body, fontSize: 12, color: colors.muted }}>
                 {item[language === 'en' ? 'sw' : 'en']}
               </Text>
+              {bookBadges[item.id] ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 'auto' }}>
+                  <Icon name="chatbubbles-outline" size={12} color={colors.green} />
+                  <Text style={{ fontFamily: fonts.medium, fontSize: 11, color: colors.green }}>
+                    {bookBadges[item.id]}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
           ))}
       </Sheet>

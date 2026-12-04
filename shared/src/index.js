@@ -22,7 +22,10 @@ export function formatReference(reference, language = 'en') {
   return `${book[language]} ${reference.chapter}${verses}`;
 }
 
-export const devotionalSeeds = [
+import { devotionalContent } from './devotional-content.js';
+
+export const devotionalSeeds = [...devotionalContent,
+
   {
     id: 'hope-for-today',
     category: 'HOPE',

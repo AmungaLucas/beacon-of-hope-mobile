@@ -20,6 +20,7 @@ export function ScriptureSheet({
   onInsert,
   sourceNoteId,
   onOpenBible,
+  onOpenThoughts,
   onBookmarkChange,
   showOpenBible = true,
   version,
@@ -34,6 +35,7 @@ export function ScriptureSheet({
   onInsert?: (text: string) => void;
   sourceNoteId?: string;
   onOpenBible?: (reference: Reference) => Promise<void>;
+  onOpenThoughts?: (reference: Reference) => void;
   onBookmarkChange?: () => void;
   showOpenBible?: boolean;
 }) {
@@ -158,6 +160,17 @@ export function ScriptureSheet({
           .catch(() => setError('The passage could not be copied.'));
       },
     },
+    ...(onOpenThoughts && reference
+      ? [
+          {
+            label: sw ? 'Mawazo ya jamaa' : 'Community thoughts',
+            icon: 'chatbubbles-outline' as IconName,
+            run: () => {
+              onOpenThoughts(reference);
+            },
+          },
+        ]
+      : []),
     {
       label: sw ? 'Shiriki' : 'Share',
       icon: 'share-outline',

@@ -32,12 +32,18 @@ export type TabRoutes = {
   Inspirations: undefined;
   More: NavigatorScreenParams<DrawerRoutes> | undefined;
 };
+export type VerseThoughtsParams = {
+  bookId: number;
+  chapter: number;
+  verse?: number;
+};
 export type RootRoutes = {
   Main: NavigatorScreenParams<TabRoutes> | undefined;
   NoteEditor: { id: string; kind?: Note['kind']; insert?: { text: string; nonce: string } };
   Devotional: { id: string };
   DevotionalArchive: undefined;
   BibleReader: BibleParams;
+  VerseThoughts: VerseThoughtsParams;
   Account: undefined;
   AiPlan: undefined;
   Journey: undefined;
