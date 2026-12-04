@@ -13,9 +13,11 @@ function prepareBible(projectRoot, mode = process.env.BHOPE_BIBLE_MODE) {
   const files = getBiblePaths(projectRoot);
   if (mode === 'sample') return files.sample;
   if (!fs.existsSync(files.source)) {
-    // No developer-local import: keep the sample fallback (V0.6 contract).
-    // A prepared copy without its source pack may be stale, so it is never used.
-    return files.sample;
+    // No developer-local import: use the committed licensed text when present.
+    // The asset is versioned with this repo, so a build made from a checkout can
+    // never be stale relative to it; only a repo stripped of the asset (or a
+    // scratch fixture) falls back to the development sample.
+    return fs.existsSync(files.destination) ? files.destination : files.sample;
   }
   const contents = fs.readFileSync(files.source);
   if (

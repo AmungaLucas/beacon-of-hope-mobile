@@ -133,10 +133,14 @@ test('fresh clones and explicit sample mode do not create private Bible assets',
   assert.equal(prepareBible(project, 'sample'), files.sample);
   assert.equal(fs.existsSync(files.destination), false);
 });
-test('removing the source pack selects the sample instead of using a stale prepared copy', (t) => {
+test('removing the source pack keeps serving the prepared text instead of the sample', (t) => {
+  // The prepared copy is versioned with the repo (assets/private-bible), so it
+  // is never stale relative to a build made from a checkout: builds keep the
+  // licensed text and only fall back to the sample when no asset exists at all.
   const { project, files, write } = fixture(t);
   write('{"fingerprint":"full"}');
   prepareBible(project, 'full');
   fs.unlinkSync(files.source);
-  assert.equal(prepareBible(project, 'full'), files.sample);
+  assert.equal(prepareBible(project, 'full'), files.destination);
+  assert.equal(fs.readFileSync(files.destination, 'utf8'), '{"fingerprint":"full"}');
 });
