@@ -43,3 +43,10 @@ AI generation and payment initiation remain disabled in this first rebuild.
 For local backend development, EXPO_PUBLIC_API_URL can instead use a reachable
 LAN address, such as http://192.168.1.20:3000/api/v1. Restart Expo after changing
 it. On a physical phone, localhost points to the phone itself.
+
+The daily journey (0.7 and later) adds member endpoints on the same base URL:
+mood check-ins, journey completion and status, yesterday-only backfill, the
+journey journal, and the journal export. The full list, their contracts, and
+the privacy rules around them live in docs/V0.7.md. The Studio reads only
+aggregates of that data (mood and journey summaries), never individual
+reflections.

@@ -1,0 +1,281 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  localDay,
+  addCalendarDays,
+  calendarDaysBetween,
+  tzOffsetString,
+  streakCopy,
+  formatJournalExport,
+  JOURNEY_MOODS,
+} = require('../src/lib/journey-kit.ts');
+
+test('formatJournalExport sorts by day and never locks the content in', () => {
+  const text = formatJournalExport(
+    [
+      { day: '2026-12-04', prompt: 'Take it to heart', body: '  Today I noticed grace.  ' },
+      { day: '2026-12-02', prompt: '', body: '' },
+    ],
+    'en',
+    '2026-12-04T09:00:00Z',
+  );
+  const order = text.indexOf('— 2026-12-02 —');
+  assert.ok(order < text.indexOf('— 2026-12-04 —'), 'entries are chronological');
+  assert.match(text, /Your journal — Beacon of Hope/);
+  assert.match(text, /2026-12-04T09:00:00Z/, 'export stamp is included');
+  assert.match(text, /\(empty\)/, 'an empty entry is marked, not dropped');
+  assert.match(text, /Today I noticed grace\./, 'body text survives trimmed');
+  assert.ok(!text.includes('undefined'), 'no undefined leakage');
+});
+
+test('formatJournalExport has a Swahili variant', () => {
+  const text = formatJournalExport([{ day: '2026-12-04', body: 'Amani' }], 'sw', '2026-12-04T09:00:00Z');
+  assert.match(text, /Daftari yako — Beacon of Hope/);
+  assert.match(text, /Amani/);
+});
+
+test('localDay renders the device-local ISO calendar day', () => {
+  // Fixed instants: asserted against the local zone they run in.
+  const noonUtc = new Date('2026-12-04T12:00:00Z');
+  assert.match(localDay(noonUtc), /^\d{4}-\d{2}-\d{2}$/);
+  const lateNight = new Date('2026-12-04T23:59:00Z');
+  assert.equal(localDay(lateNight), new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(lateNight));
+});
+
+test('tzOffsetString matches the device offset shape', () => {
+  const value = tzOffsetString(new Date());
+  assert.match(value, /^(Z|[+-]\d{2}:\d{2})$/);
+  const minutes = -new Date().getTimezoneOffset();
+  if (minutes === 0) assert.equal(value, 'Z');
+  if (minutes === 180) assert.equal(value, '+03:00');
+});
+
+test('addCalendarDays and calendarDaysBetween stay stable across month ends', () => {
+  assert.equal(addCalendarDays('2026-12-01', -1), '2026-11-30');
+  assert.equal(addCalendarDays('2027-01-01', -1), '2026-12-31');
+  assert.equal(calendarDaysBetween('2026-11-04', '2026-12-04'), 30);
+  assert.equal(calendarDaysBetween('2026-12-04', '2026-12-04'), 0);
+  assert.equal(calendarDaysBetween('2026-12-04', '2026-12-03'), -1);
+});
+
+test('the eight moods match the server-validated set, warm-first for display', () => {
+  // Server contract (src/journey.js MOODS) validates membership, not order.
+  assert.deepEqual(
+    [...JOURNEY_MOODS.map((m) => m.id)].sort(),
+    ['anxious', 'discouraged', 'grateful', 'hopeful', 'joyful', 'numb', 'peaceful', 'weary'].sort(),
+  );
+  // Display order groups the lighter moods first (UX choice, documented here).
+  assert.deepEqual(
+    JOURNEY_MOODS.map((m) => m.id),
+    ['grateful', 'peaceful', 'hopeful', 'joyful', 'weary', 'anxious', 'discouraged', 'numb'],
+  );
+  for (const mood of JOURNEY_MOODS) {
+    assert.ok(mood.en && mood.sw && mood.icon, `mood ${mood.id} is fully labelled`);
+  }
+});
+
+// Presentation mapping — the copy contract of the journey card.
+test('completed today: continued streak grows quietly', () => {
+  const copy = streakCopy(
+    { state: 'continued', currentStreak: 3, longestStreak: 12, graceDaysTotal: 2, graceRemaining: 1, lastCompletedDate: '2026-12-04' },
+    true,
+    'en',
+  );
+  assert.equal(copy.headline, 'Day 3');
+  assert.match(copy.detail, /streak is growing/);
+});
+
+test('completed today: first day has its own welcome', () => {
+  const copy = streakCopy(
+    { state: 'continued', currentStreak: 1, longestStreak: 1, graceDaysTotal: 2, graceRemaining: 2, lastCompletedDate: '2026-12-04' },
+    true,
+    'en',
+  );
+  assert.equal(copy.headline, 'Day 1');
+  assert.match(copy.detail, /first day is complete/);
+});
+
+test('grace applied: warm, silent about mechanics, never shaming', () => {
+  const en = streakCopy(
+    { state: 'grace_applied', currentStreak: 3, longestStreak: 12, graceDaysTotal: 2, graceRemaining: 1, lastCompletedDate: '2026-12-04' },
+    true,
+    'en',
+  );
+  assert.equal(en.headline, 'Day 3');
+  assert.match(en.detail, /kept your place/);
+  assert.ok(!/grace/i.test(en.detail + en.headline), 'grace mechanic is never named');
+  const sw = streakCopy(
+    { state: 'grace_applied', currentStreak: 3, longestStreak: 12, graceDaysTotal: 2, graceRemaining: 1, lastCompletedDate: '2026-12-04' },
+    true,
+    'sw',
+  );
+  assert.equal(sw.headline, 'Siku 3');
+});
+
+test('day pending: the run is alive and waiting', () => {
+  const copy = streakCopy(
+    { state: 'continued', currentStreak: 3, longestStreak: 12, graceDaysTotal: 2, graceRemaining: 2, lastCompletedDate: '2026-12-03' },
+    false,
+    'en',
+  );
+  assert.equal(copy.headline, 'Day 3 awaits');
+  assert.match(copy.detail, /keep it going/);
+});
+
+test('fresh start: invited, never scolded', () => {
+  const copy = streakCopy(
+    { state: 'fresh_start', currentStreak: 0, longestStreak: 12, graceDaysTotal: 2, graceRemaining: 2, lastCompletedDate: '2026-12-02' },
+    false,
+    'en',
+  );
+  assert.equal(copy.headline, 'Begin your streak today');
+  assert.ok(!/miss|fail|broke|lost/i.test(copy.detail), 'no shame language');
+});
+
+test('every copy string exists in both languages', () => {
+  const states = [
+    { state: 'continued', currentStreak: 5, longestStreak: 5, graceDaysTotal: 2, graceRemaining: 2, lastCompletedDate: '2026-12-04' },
+    { state: 'grace_applied', currentStreak: 5, longestStreak: 5, graceDaysTotal: 2, graceRemaining: 1, lastCompletedDate: '2026-12-04' },
+    { state: 'fresh_start', currentStreak: 0, longestStreak: 5, graceDaysTotal: 2, graceRemaining: 2, lastCompletedDate: '2026-12-02' },
+  ];
+  for (const info of states)
+    for (const completed of [true, false])
+      for (const language of ['en', 'sw']) {
+        const copy = streakCopy(info, completed, language);
+        assert.ok(copy.headline.length > 0 && copy.detail.length > 0);
+      }
+});
+
+/* ====== mood patterns: the shape of a heart, never a diagnosis ====== */
+
+const {
+  mergeMoodDays,
+  moodPattern,
+  moodPatternCopy,
+  moodColorToken,
+  moodLabel,
+} = require('../src/lib/journey-kit.ts');
+
+const day = (n) => `2026-12-${String(n).padStart(2, '0')}`;
+
+test('moodPattern builds the exact window oldest to newest, across month boundaries', () => {
+  const pattern = moodPattern([{ day: day(4), mood: 'grateful', updatedAt: '2026-12-04T09:00:00Z' }], day(4), 5);
+  assert.equal(pattern.cells.length, 5);
+  assert.equal(pattern.cells[0].day, '2026-11-30');
+  assert.equal(pattern.cells[4].day, day(4));
+  assert.equal(pattern.cells[4].mood, 'grateful');
+  assert.equal(pattern.cells[3].mood, null);
+  assert.equal(pattern.checkedIn, 1);
+});
+
+test('moodPattern keeps the newest edit when a day was checked in twice', () => {
+  const pattern = moodPattern(
+    [
+      { day: day(2), mood: 'weary', updatedAt: '2026-12-02T08:00:00Z' },
+      { day: day(2), mood: 'peaceful', updatedAt: '2026-12-02T20:00:00Z' },
+    ],
+    day(4),
+    7,
+  );
+  const edited = pattern.cells.find((cell) => cell.day === day(2));
+  assert.equal(edited?.mood, 'peaceful', 'the evening edit wins');
+});
+
+test('mergeMoodDays keeps the device copy on ties and takes the account when provably newer', () => {
+  const local = [{ day: day(1), mood: 'grateful', updatedAt: '2026-12-01T10:00:00Z' }];
+  const account = [{ day: day(1), mood: 'hopeful', updatedAt: '2026-12-01T10:00:00Z' }];
+  assert.equal(mergeMoodDays([local, account])[0].mood, 'grateful', 'tie: device stays source of truth');
+  const newerAccount = [{ day: day(1), mood: 'hopeful', updatedAt: '2026-12-01T11:00:00Z' }];
+  assert.equal(mergeMoodDays([local, newerAccount])[0].mood, 'hopeful');
+  const bad = [{ day: 'not-a-day', mood: 'joyful', updatedAt: '2026-12-02T09:00:00Z' }];
+  assert.equal(mergeMoodDays([bad]).length, 0, 'malformed days never enter the pattern');
+});
+
+test('moodPattern counts sort by frequency then mood-list order; empty window is honest', () => {
+  const entries = [
+    { day: day(1), mood: 'anxious', updatedAt: 'x1' },
+    { day: day(2), mood: 'peaceful', updatedAt: 'x2' },
+    { day: day(3), mood: 'peaceful', updatedAt: 'x3' },
+    { day: day(4), mood: 'anxious', updatedAt: 'x4' },
+    { day: day(5), mood: 'grateful', updatedAt: 'x5' },
+    { day: day(6), mood: 'peaceful', updatedAt: 'x6' },
+  ];
+  const pattern = moodPattern(entries, day(6), 7);
+  assert.deepEqual(
+    pattern.counts.map((row) => row.mood),
+    ['peaceful', 'anxious', 'grateful'],
+    'ties keep the documented mood order',
+  );
+  assert.equal(pattern.topMood, 'peaceful');
+  const empty = moodPattern([], day(6), 7);
+  assert.equal(empty.topMood, null);
+  assert.equal(empty.checkedIn, 0);
+  assert.equal(empty.counts.length, 0);
+});
+
+test('mood pattern cells carry days and moods only — never notes', () => {
+  const pattern = moodPattern([{ day: day(4), mood: 'grateful', updatedAt: 'x' }], day(4), 3);
+  for (const cell of pattern.cells) assert.deepEqual(Object.keys(cell).sort(), ['day', 'mood']);
+  for (const row of pattern.counts) assert.deepEqual(Object.keys(row).sort(), ['count', 'mood']);
+  const copy = moodPatternCopy(pattern, 'en');
+  assert.ok(!JSON.stringify({ pattern, copy }).includes('updatedAt'), 'no bookkeeping fields leak');
+});
+
+test('moodPatternCopy stays warm and bilingual through its three states', () => {
+  const empty = moodPatternCopy(moodPattern([], day(6), 30), 'en');
+  assert.match(empty.headline, /YOUR HEART OVER TIME/);
+  assert.match(empty.detail, /Check in on a few days/);
+  const emptySw = moodPatternCopy(moodPattern([], day(6), 30), 'sw');
+  assert.match(emptySw.headline, /MOYO WAKO KWA MUDA/);
+  const one = moodPatternCopy(
+    moodPattern([{ day: day(6), mood: 'weary', updatedAt: 'x' }], day(6), 30),
+    'en',
+  );
+  assert.match(one.detail, /One check-in so far/);
+  const many = moodPatternCopy(
+    moodPattern(
+      [
+        { day: day(4), mood: 'grateful', updatedAt: 'a' },
+        { day: day(5), mood: 'grateful', updatedAt: 'b' },
+        { day: day(6), mood: 'peaceful', updatedAt: 'c' },
+      ],
+      day(6),
+      30,
+    ),
+    'en',
+  );
+  assert.match(many.detail, /3 check-ins, mostly Grateful/);
+  const manySw = moodPatternCopy(
+    moodPattern(
+      [
+        { day: day(4), mood: 'grateful', updatedAt: 'a' },
+        { day: day(5), mood: 'grateful', updatedAt: 'b' },
+        { day: day(6), mood: 'peaceful', updatedAt: 'c' },
+      ],
+      day(6),
+      30,
+    ),
+    'sw',
+  );
+  assert.match(manySw.detail, /Siku 3 zilizowahi kurekodiwa, haswa Shukrani/);
+});
+
+test('mood colors: the warm ones gather, the heavy ones sit quiet, labels localize', () => {
+  assert.equal(moodColorToken('grateful'), 'gold');
+  assert.equal(moodColorToken('joyful'), 'gold');
+  assert.equal(moodColorToken('peaceful'), 'green');
+  assert.equal(moodColorToken('hopeful'), 'green');
+  assert.equal(moodColorToken('weary'), 'muted');
+  assert.equal(moodColorToken('numb'), 'muted');
+  assert.equal(moodColorToken('unknown-mood'), 'muted');
+  assert.equal(moodLabel('grateful', 'en'), 'Grateful');
+  assert.equal(moodLabel('grateful', 'sw'), 'Shukrani');
+  assert.equal(moodLabel('mystery', 'en'), 'mystery');
+});
+
+test('moodPattern rejects malformed days and out-of-range windows', () => {
+  assert.throws(() => moodPattern([], '2026-13-40', 30));
+  assert.throws(() => moodPattern([], day(4), 0));
+  assert.throws(() => moodPattern([], day(4), 91));
+  assert.doesNotThrow(() => moodPattern([{ day: 'bad', mood: 'x', updatedAt: '' }], day(4), 7));
+});

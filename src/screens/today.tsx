@@ -7,25 +7,74 @@ import { api } from '../lib/api';
 import { useLiveRefresh } from '../lib/use-live-refresh';
 import { useApp } from '../lib/context';
 import { getPassage } from '../lib/storage';
-import { Body, fonts, Icon, Label, Screen, Title, useUi } from '../components/ui';
+import {
+  backfillYesterday,
+  fetchJourneyStatus,
+  fetchMoodHistory,
+  flushOutbox,
+  getMoodEntry,
+  isJourneyCompleted,
+  listMoodDays,
+  saveMoodEntry,
+  type JourneyStatus,
+  type MoodEntry,
+} from '../lib/journey';
+import {
+  JOURNEY_MOODS,
+  calendarDaysBetween,
+  localDay,
+  mergeMoodDays,
+  moodColorToken,
+  moodPattern,
+  moodPatternCopy,
+  streakCopy,
+  type MoodDay,
+} from '../lib/journey-kit';
+import { Body, fonts, Icon, Label, Screen, Title, useUi, type IconName } from '../components/ui';
 export default function Today() {
   const { colors, styles } = useUi();
   const local = makeLocal(colors);
-  const { language, devotionals: cachedDevotionals, rememberDevotionals } = useApp();
+  const { language, user, devotionals: cachedDevotionals, rememberDevotionals } = useApp();
+  const sw = language === 'sw';
+  const [journeyDone, setJourneyDone] = useState(false);
+  const [moodToday, setMoodToday] = useState<MoodEntry | null>(null);
+  const [moodDays, setMoodDays] = useState<MoodDay[]>([]);
+  const [status, setStatus] = useState<JourneyStatus | null>(null);
+  const [backfilling, setBackfilling] = useState(false);
   useLiveRefresh(
     useCallback(
       async (signal) => {
         const items = await api<Devotional[]>('/devotionals', { signal, cache: 'no-store' });
         if (!signal.aborted && items.length) rememberDevotionals(items);
+        void flushOutbox().catch(() => undefined);
+        try {
+          const done = await isJourneyCompleted();
+          if (!signal.aborted) setJourneyDone(done);
+          const moodEntry = await getMoodEntry();
+          if (!signal.aborted && moodEntry) setMoodToday(moodEntry);
+          // Pattern history: device first, the account fills days other devices made.
+          const [localHistory, accountHistory] = await Promise.all([
+            listMoodDays(90),
+            fetchMoodHistory(30),
+          ]);
+          if (!signal.aborted) setMoodDays(mergeMoodDays([localHistory, accountHistory]));
+          if (user) {
+            const fresh = await fetchJourneyStatus();
+            if (!signal.aborted) setStatus(fresh);
+          } else if (!signal.aborted) {
+            setStatus(null);
+          }
+        } catch {
+          /* offline stays local — the outbox replays when connected */
+        }
       },
-      [rememberDevotionals],
+      [rememberDevotionals, user],
     ),
   );
   const devotionals = filterDevotionals(cachedDevotionals);
   const [verse, setVerse] = useState('');
   const devotional = devotionals[0];
   const text = devotionalText(devotional, language);
-  const sw = language === 'sw';
   useEffect(() => {
     let active = true;
     getPassage({ bookId: 19, chapter: 23, verseStart: 1 }, language)
@@ -44,6 +93,17 @@ export default function Today() {
     day: 'numeric',
     month: 'long',
   }).format(new Date());
+  const todayDay = localDay();
+  const streak = status?.streak ?? null;
+  const completedToday = journeyDone || Boolean(status?.completed);
+  const cardCopy = user && streak ? streakCopy(streak, completedToday, language) : null;
+  const pattern = moodPattern(moodDays, localDay(), 30);
+  const patternCopy = moodPatternCopy(pattern, language);
+  const backfillEligible =
+    Boolean(user) &&
+    !completedToday &&
+    streak?.lastCompletedDate != null &&
+    calendarDaysBetween(streak.lastCompletedDate, todayDay) === 1;
   return (
     <Screen>
       <View style={{ gap: 10 }}>
@@ -87,6 +147,134 @@ export default function Today() {
           </View>
         </LinearGradient>
       </Pressable>
+      <View style={[styles.card, { backgroundColor: colors.soft, gap: 16 }]}>
+        <View style={styles.row}>
+          <Icon name="trail-sign-outline" size={22} color={colors.green} />
+          {user && streak && streak.currentStreak > 0 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Icon name="flame-outline" size={15} color={colors.gold} />
+              <Text style={local.streakCount}>
+                {sw ? `Siku ${streak.currentStreak}` : `${streak.currentStreak}-day streak`}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={local.journeyTitle}>
+            {cardCopy
+              ? cardCopy.headline
+              : completedToday
+                ? sw
+                  ? 'Safari ya leo imekamilika'
+                  : 'Today’s journey is complete'
+                : sw
+                  ? 'Anza safari ya leo'
+                  : 'Begin today’s journey'}
+          </Text>
+          <Body muted>
+            {cardCopy
+              ? cardCopy.detail
+              : completedToday
+                ? sw
+                  ? 'Umetulia leo. Rudi kesho.'
+                  : 'You slowed down today. Come back tomorrow.'
+                : sw
+                  ? 'Hatua za utulivu: moyo wako, Neno, tafakari, daftari, maombi.'
+                  : 'Calm steps: your heart, the Word, reflection, journal, prayer.'}
+          </Body>
+        </View>
+        {backfillEligible ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={backfilling}
+            onPress={() => {
+              setBackfilling(true);
+              void backfillYesterday()
+                .then(() => fetchJourneyStatus())
+                .then((fresh) => {
+                  if (fresh) setStatus(fresh);
+                  return isJourneyCompleted();
+                })
+                .then((done) => setJourneyDone(done))
+                .catch(() => undefined)
+                .finally(() => setBackfilling(false));
+            }}
+            style={[local.backfillChip, backfilling && { opacity: 0.6 }]}
+          >
+            <Icon name="time-outline" size={14} color={colors.green} />
+            <Text style={local.backfillText}>
+              {sw ? 'Jana halijakamilika — maliza sasa?' : 'Yesterday was left open — finish it now?'}
+            </Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open today's journey"
+          onPress={() => navigate('Journey')}
+          style={local.journeyButton}
+        >
+          <Text style={local.journeyButtonText}>
+            {completedToday ? (sw ? 'Rudia hatua za leo' : 'Revisit today’s steps') : sw ? 'Anza' : 'Begin'}
+          </Text>
+          <Icon name="arrow-forward" size={18} color={colors.ink} />
+        </Pressable>
+      </View>
+      <View style={{ gap: 12 }}>
+        <Label>{sw ? 'MOYO WAKO LEO' : 'YOUR HEART TODAY'}</Label>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {JOURNEY_MOODS.map((item) => {
+            const active = moodToday?.mood === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityLabel={sw ? item.sw : item.en}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  setMoodToday({
+                    day: localDay(),
+                    mood: item.id,
+                    note: moodToday?.note ?? '',
+                    updatedAt: new Date().toISOString(),
+                  });
+                  void saveMoodEntry(item.id, moodToday?.note ?? '').catch(() => undefined);
+                }}
+                style={[local.moodChip, active && { borderColor: colors.green, backgroundColor: colors.soft }]}
+              >
+                <Icon name={item.icon as IconName} size={14} color={active ? colors.green : colors.muted} />
+                <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.ink }}>
+                  {sw ? item.sw : item.en}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {moodToday ? (
+          <Body muted>
+            {sw ? 'Imehifadhiwa. Unaweza kubadilisha wakati wowote.' : 'Saved. You can update it any time.'}
+          </Body>
+        ) : null}
+        <View
+          accessible
+          accessibilityLabel={`${patternCopy.headline}, ${patternCopy.detail}`}
+          style={{ gap: 8 }}
+        >
+          <Label>{patternCopy.headline}</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+            {pattern.cells.map((cell) => (
+              <View
+                key={cell.day}
+                testID={`mood-dot-${cell.day}`}
+                style={[
+                  local.patternDot,
+                  { backgroundColor: cell.mood ? colors[moodColorToken(cell.mood)] : colors.soft },
+                ]}
+              />
+            ))}
+          </View>
+          <Body muted>{patternCopy.detail}</Body>
+        </View>
+      </View>
       <View style={{ gap: 14 }}>
         <Label>{sw ? 'NAFASI KWA NAFSI YAKO' : 'MAKE ROOM FOR YOUR SOUL'}</Label>
         <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -273,6 +461,38 @@ const makeLocal = (colors: import('../lib/themes').Palette) =>
     },
     quickTitle: { fontFamily: fonts.medium, fontSize: 14, color: colors.ink },
     quickText: { fontFamily: fonts.body, fontSize: 11, lineHeight: 17, color: colors.muted },
+    journeyTitle: { fontFamily: fonts.serif, fontSize: 22, color: colors.ink },
+    journeyButton: {
+      backgroundColor: colors.background,
+      borderRadius: 14,
+      padding: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    journeyButtonText: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink },
+    streakCount: { fontFamily: fonts.medium, fontSize: 12, color: colors.gold },
+    backfillChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      backgroundColor: '#E7ECE4',
+    },
+    backfillText: { fontFamily: fonts.medium, fontSize: 12, color: colors.ink, flex: 1 },
+    moodChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      paddingVertical: 9,
+      paddingHorizontal: 13,
+      borderRadius: 14,
+      borderWidth: 1.5,
+      borderColor: colors.line,
+    },
+    patternDot: { width: 14, height: 14, borderRadius: 7 },
     verseCard: {
       backgroundColor: colors.peach,
       borderRadius: 22,

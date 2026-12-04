@@ -1,0 +1,267 @@
+// Pure journey helpers — no React Native or Expo imports, so node tests can
+// require this file directly. The streak presentation mapping lives here so
+// client and product spec stay one reviewable surface.
+
+export type JourneyState = 'continued' | 'grace_applied' | 'fresh_start';
+
+export interface StreakInfo {
+  state: JourneyState;
+  currentStreak: number;
+  longestStreak: number;
+  graceDaysTotal: number;
+  graceRemaining: number;
+  lastCompletedDate: string | null;
+}
+
+export interface JourneyMood {
+  id: string;
+  en: string;
+  sw: string;
+  icon: string;
+}
+
+// The eight check-in moods (server-validated list; icons are Ionicons names).
+export const JOURNEY_MOODS: JourneyMood[] = [
+  { id: 'grateful', en: 'Grateful', sw: 'Shukrani', icon: 'heart-outline' },
+  { id: 'peaceful', en: 'Peaceful', sw: 'Amani', icon: 'leaf-outline' },
+  { id: 'hopeful', en: 'Hopeful', sw: 'Tumaini', icon: 'sunny-outline' },
+  { id: 'joyful', en: 'Joyful', sw: 'Furaha', icon: 'sunny-outline' },
+  { id: 'weary', en: 'Weary', sw: 'Uchovu', icon: 'bed-outline' },
+  { id: 'anxious', en: 'Anxious', sw: 'Wasiwasi', icon: 'cloud-outline' },
+  { id: 'discouraged', en: 'Discouraged', sw: 'Kukata tamaa', icon: 'rainy-outline' },
+  { id: 'numb', en: 'Numb', sw: 'Hisi tupu', icon: 'moon-outline' },
+];
+
+/** Today's calendar date in the DEVICE timezone, YYYY-MM-DD (en-CA gives ISO order). */
+export function localDay(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+/** The device timezone offset as +HH:MM / -HH:MM / Z (server audit field). */
+export function tzOffsetString(date: Date = new Date()): string {
+  const minutes = -date.getTimezoneOffset();
+  if (minutes === 0) return 'Z';
+  const sign = minutes > 0 ? '+' : '-';
+  const abs = Math.abs(minutes);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  return `${sign}${hh}:${mm}`;
+}
+
+function dayMs(day: string): number {
+  return Date.parse(`${day}T12:00:00Z`);
+}
+
+/** Add n calendar days to a YYYY-MM-DD string (noon-UTC arithmetic, DST-safe). */
+export function addCalendarDays(day: string, n: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`invalid day: ${day}`);
+  return new Date(dayMs(day) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Whole calendar days from a to b (b later than a is positive). */
+export function calendarDaysBetween(a: string, b: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b))
+    throw new Error(`invalid days: ${a} ${b}`);
+  return Math.round((dayMs(b) - dayMs(a)) / 86_400_000);
+}
+
+export interface ExportableEntry {
+  day: string;
+  prompt?: string;
+  body: string;
+}
+
+/** Human-readable plaintext export — the journal leaves in the same shape it
+ *  lives in, with no lock-in (product commitment). */
+export function formatJournalExport(
+  entries: ExportableEntry[],
+  language: 'en' | 'sw',
+  exportedAt: string,
+): string {
+  const sw = language === 'sw';
+  const lines = [
+    sw ? 'Daftari yako — Beacon of Hope' : 'Your journal — Beacon of Hope',
+    exportedAt,
+    '',
+  ];
+  const ordered = [...entries].sort((a, b) => a.day.localeCompare(b.day));
+  for (const entry of ordered) {
+    lines.push(`— ${entry.day} —`);
+    if (entry.prompt) lines.push(entry.prompt);
+    lines.push(entry.body.trim() || (sw ? '(tupu)' : '(empty)'));
+    lines.push('');
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+export interface StreakCopy {
+  headline: string;
+  detail: string;
+}
+
+/**
+ * Presentation mapping for the journey card (product spec table I). Grace is
+ * silent and warm — it is never named as a mechanic, never sold, never shaming.
+ * The server computes the numbers; this only turns state + numbers into words.
+ */
+export function streakCopy(
+  info: StreakInfo,
+  completedToday: boolean,
+  language: 'en' | 'sw',
+): StreakCopy {
+  const sw = language === 'sw';
+  const n = info.currentStreak;
+
+  if (completedToday) {
+    if (info.state === 'grace_applied')
+      return {
+        headline: sw ? `Siku ${n}` : `Day ${n}`,
+        detail: sw
+          ? 'Tulishika nafasi yako ulipokuwa mbali. Hakuna kilichopotea.'
+          : 'We kept your place while you were away. Nothing was lost.',
+      };
+    return {
+      headline: sw ? `Siku ${n}` : `Day ${n}`,
+      detail:
+        n <= 1
+          ? sw
+            ? 'Siku yako ya kwanza imekamilika. Rudi kesho.'
+            : 'Your first day is complete. Come back tomorrow.'
+          : sw
+            ? 'Mstari wako unaendelea. Rudi kesho.'
+            : 'Your streak is growing. Come back tomorrow.',
+    };
+  }
+
+  if (info.state === 'continued' && n > 0)
+    return {
+      headline: sw ? `Siku ${n} inakusubiri` : `Day ${n} awaits`,
+      detail: sw ? 'Maliza safari ya leo, mstari unaendelea.' : 'Finish today’s journey to keep it going.',
+    };
+  if (info.state === 'grace_applied' && n > 0)
+    return {
+      headline: sw ? `Siku ${n} inakusubiri` : `Day ${n} awaits`,
+      detail: sw ? 'Tulishika nafasi yako. Maliza safari ya leo.' : 'We kept your place. Finish today’s journey.',
+    };
+  return {
+    headline: sw ? 'Anza mstari wako leo' : 'Begin your streak today',
+    detail: sw ? 'Hatua moja ya utulivu kwa siku.' : 'One gentle step a day.',
+  };
+}
+
+// --- Mood patterns: the shape of a heart over time, never a diagnosis ---
+// One dot per calendar day, colored warm (gold/green) or quiet (muted). The
+// pattern is presentation only: it carries days and mood ids, never notes.
+
+export interface MoodDay {
+  day: string;
+  mood: string;
+  updatedAt: string;
+}
+
+export interface MoodPatternCell {
+  day: string;
+  mood: string | null;
+}
+
+export interface MoodPattern {
+  cells: MoodPatternCell[]; // oldest → newest, exactly `days` long
+  counts: { mood: string; count: number }[];
+  topMood: string | null;
+  checkedIn: number;
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Merge mood lists (local first, then account): the newest edit wins a day;
+ *  on equal timestamps the earlier list keeps it, so the device stays source
+ *  of truth until the account is provably ahead. */
+export function mergeMoodDays(lists: MoodDay[][]): MoodDay[] {
+  const byDay = new Map<string, MoodDay>();
+  for (const list of lists)
+    for (const entry of list) {
+      if (!DAY_RE.test(entry.day)) continue;
+      const current = byDay.get(entry.day);
+      if (!current || entry.updatedAt > current.updatedAt) byDay.set(entry.day, entry);
+    }
+  return [...byDay.values()];
+}
+
+/** The warm ones gather; the heavy ones sit quiet. Mood → theme token name. */
+export function moodColorToken(mood: string): 'gold' | 'green' | 'muted' {
+  if (mood === 'grateful' || mood === 'joyful') return 'gold';
+  if (mood === 'peaceful' || mood === 'hopeful') return 'green';
+  return 'muted';
+}
+
+export function moodLabel(mood: string, language: 'en' | 'sw'): string {
+  const found = JOURNEY_MOODS.find((item) => item.id === mood);
+  if (!found) return mood;
+  return language === 'sw' ? found.sw : found.en;
+}
+
+export function moodPattern(entries: MoodDay[], asOf: string, days = 30): MoodPattern {
+  if (!DAY_RE.test(asOf)) throw new Error(`invalid day: ${asOf}`);
+  if (!Number.isInteger(days) || days < 1 || days > 90) throw new Error(`invalid window: ${days}`);
+
+  const byDay = new Map<string, string>();
+  for (const entry of mergeMoodDays([entries]))
+    if (byDay.get(entry.day) === undefined) byDay.set(entry.day, entry.mood);
+
+  const cells: MoodPatternCell[] = [];
+  for (let offset = -(days - 1); offset <= 0; offset += 1)
+    cells.push({ day: addCalendarDays(asOf, offset), mood: byDay.get(addCalendarDays(asOf, offset)) ?? null });
+
+  const tally = new Map<string, number>();
+  for (const cell of cells) if (cell.mood) tally.set(cell.mood, (tally.get(cell.mood) ?? 0) + 1);
+  const moodOrder = (mood: string) => {
+    const index = JOURNEY_MOODS.findIndex((item) => item.id === mood);
+    return index === -1 ? JOURNEY_MOODS.length : index;
+  };
+  const counts = [...tally.entries()]
+    .map(([mood, count]) => ({ mood, count }))
+    .sort((a, b) => b.count - a.count || moodOrder(a.mood) - moodOrder(b.mood));
+
+  return {
+    cells,
+    counts,
+    topMood: counts[0]?.mood ?? null,
+    checkedIn: cells.reduce((sum, cell) => sum + (cell.mood ? 1 : 0), 0),
+  };
+}
+
+export interface MoodPatternCopy {
+  headline: string;
+  detail: string;
+}
+
+/** Warm, non-clinical copy under the dot strip. Notes never appear here. */
+export function moodPatternCopy(pattern: MoodPattern, language: 'en' | 'sw'): MoodPatternCopy {
+  const sw = language === 'sw';
+  const headline = sw ? 'MOYO WAKO KWA MUDA' : 'YOUR HEART OVER TIME';
+  if (pattern.checkedIn === 0)
+    return {
+      headline,
+      detail: sw
+        ? 'Weka alama siku chache na muundo wako uendelee kuonekana hapa.'
+        : 'Check in on a few days and your pattern will gather here.',
+    };
+  if (pattern.checkedIn === 1)
+    return {
+      headline,
+      detail: sw
+        ? 'Siku moja hadi sasa — muundo unaendelea kukusanyika.'
+        : 'One check-in so far — the pattern gathers as you go.',
+    };
+  const top = pattern.topMood ? moodLabel(pattern.topMood, language) : '';
+  return {
+    headline,
+    detail: sw
+      ? `Siku ${pattern.checkedIn} zilizowahi kurekodiwa, haswa ${top}.`
+      : `${pattern.checkedIn} check-ins, mostly ${top}.`,
+  };
+}

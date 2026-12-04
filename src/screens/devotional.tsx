@@ -12,6 +12,7 @@ import {
 } from '@bhope/shared';
 import { useApp } from '../lib/context';
 import { getPassage, getPreference, saveNote, setPreference } from '../lib/storage';
+import { markJourneyComplete } from '../lib/journey';
 import { Body, Button, fonts, Icon, IconButton, Label, Screen, useUi } from '../components/ui';
 import { api, apiUrl } from '../lib/api';
 import { publicationLabel } from '../lib/devotionals';
@@ -256,6 +257,7 @@ export default function DevotionalScreen() {
         icon={completed ? 'checkmark-circle-outline' : 'checkmark-outline'}
         onPress={() => {
           void setPreference(`read:${day}:${id}`, 'true')
+            .then(() => markJourneyComplete(id, 'reader').catch(() => undefined))
             .then(() =>
               setReading((previous) => ({
                 key: readingKey,

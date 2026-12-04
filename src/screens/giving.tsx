@@ -105,16 +105,19 @@ export function Giving() {
       active = false;
     };
   }, []);
-  const rememberGift = (result?: StartedGift) =>
-    setGivingRecovery(
-      JSON.stringify({
-        apiUrl,
-        identity: identity.current,
-        amount: result?.donation.amount ?? Number(amount),
-        method: result?.donation.method ?? method,
-        gift: result,
-      }),
-    );
+  const rememberGift = useCallback(
+    (result?: StartedGift) =>
+      setGivingRecovery(
+        JSON.stringify({
+          apiUrl,
+          identity: identity.current,
+          amount: result?.donation.amount ?? Number(amount),
+          method: result?.donation.method ?? method,
+          gift: result,
+        }),
+      ),
+    [amount, method],
+  );
   const discardGift = useCallback(() => {
     void clearGivingRecovery().catch(() => undefined);
     giftRef.current = null;
@@ -158,7 +161,7 @@ export function Giving() {
     } finally {
       if (!signal.aborted) setChecking(false);
     }
-  }, []);
+  }, [rememberGift]);
   useLiveRefresh(refreshPayment, {
     enabled: gift?.donation.status === 'pending' && !pollingPaused && phase !== 'card',
     // Fast checks: the poller fires immediately when the attempt starts and

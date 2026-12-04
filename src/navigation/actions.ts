@@ -39,6 +39,7 @@ export type RootRoutes = {
   BibleReader: BibleParams;
   Account: undefined;
   AiPlan: undefined;
+  Journey: undefined;
 };
 export const navigationRef = createNavigationContainerRef<RootRoutes>();
 export function navigate<Name extends keyof RootRoutes>(name: Name, params?: RootRoutes[Name]) {

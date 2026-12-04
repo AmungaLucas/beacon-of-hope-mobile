@@ -1,8 +1,13 @@
-import { Pressable, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Share, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useApp } from '../lib/context';
 import { themes, type ThemeId } from '../lib/themes';
+import { listJournalEntries, requestJournalExport } from '../lib/journey';
+import { formatJournalExport } from '../lib/journey-kit';
 import {
   Body,
+  Button,
   Icon,
   IconButton,
   Label,
@@ -13,8 +18,54 @@ import {
 } from '../components/ui';
 export default function Settings() {
   const { colors, styles } = useUi();
-  const { language, bibleLanguage, theme, setTheme, fontSize, setFontSize } = useApp();
+  const { language, bibleLanguage, theme, setTheme, fontSize, setFontSize, user } = useApp();
   const sw = language === 'sw';
+  const [exporting, setExporting] = useState(false);
+  const [exportMsg, setExportMsg] = useState('');
+
+  async function exportJournal() {
+    setExporting(true);
+    setExportMsg('');
+    try {
+      const remote = user ? await requestJournalExport() : null;
+      const entries = remote?.journal?.length
+        ? remote.journal.map((row) => ({
+            day: String(row.date ?? ''),
+            prompt: typeof row.prompt === 'string' ? row.prompt : '',
+            body: typeof row.body === 'string' ? row.body : '',
+          }))
+        : (await listJournalEntries()).map((entry) => ({
+            day: entry.day,
+            prompt: entry.prompt,
+            body: entry.body,
+          }));
+      if (!entries.length) {
+        setExportMsg(
+          sw ? 'Daftari yako bado ni tupu.' : 'Your journal is still empty. Write today’s journey first.',
+        );
+        return;
+      }
+      const text = formatJournalExport(entries, language, new Date().toISOString());
+      try {
+        await Share.share({ message: text, title: 'Beacon of Hope — journal' });
+      } catch {
+        await Clipboard.setStringAsync(text);
+        setExportMsg(sw ? 'Imenakiliwa kwenye clipboard.' : 'Copied to your clipboard.');
+        return;
+      }
+      setExportMsg(
+        remote
+          ? sw ? 'Daftari kamili (kifaanv na akaunti) imetolewa.' : 'Full journal (device and account) exported.'
+          : sw ? 'Daftari la kifaanv imetolewa.' : 'This device’s journal exported.',
+      );
+    } catch {
+      setExportMsg(
+        sw ? 'Kuletwa nje hakikufanya. Jaribu tena.' : 'The export didn’t finish. Please try again.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
   return (
     <Screen>
       <View style={styles.card}>
@@ -110,6 +161,20 @@ export default function Settings() {
             ? 'Neno lako ni taa ya miguu yangu, na mwanga wa njia yangu.'
             : 'Thy word is a lamp unto my feet, and a light unto my path.'}
         </Text>
+      </View>
+      <View style={{ gap: 12 }}>
+        <Label>{sw ? 'DAFTARI YAKO' : 'YOUR JOURNAL'}</Label>
+        <View style={[styles.card, { gap: 12 }]}>
+          <Body>
+            {sw
+              ? 'Mawazo yako ni yako. Hifadhiwa kifaanv, husawazishwa na akaunti yako, na kuletwa nje wakati wowote.'
+              : 'Your reflections are yours. Saved on this device, synced to your account, and exportable any time.'}
+          </Body>
+          <Button secondary busy={exporting} onPress={() => void exportJournal()}>
+            {sw ? 'Leta daftari nje' : 'Export my journal'}
+          </Button>
+          {exportMsg ? <Body muted>{exportMsg}</Body> : null}
+        </View>
       </View>
       <Body muted>
         {sw
