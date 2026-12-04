@@ -13,13 +13,6 @@ export const apiBibleVersions = [
       'Scripture taken from the New International Version®, NIV®. © 1973, 2011 by Biblica, Inc. Used with permission. Served via API.BIBLE.',
   },
   {
-    id: 'esv',
-    name: 'English Standard Version',
-    short: 'ESV',
-    copyright:
-      'The Holy Bible, English Standard Version®. ESV® © 2001 by Crossway, a publishing ministry of Good News Publishers. Used with permission. Served via API.BIBLE.',
-  },
-  {
     id: 'msg',
     name: 'The Message',
     short: 'MSG',

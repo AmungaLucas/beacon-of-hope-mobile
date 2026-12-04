@@ -1,7 +1,7 @@
 export type Language = 'en' | 'sw';
 // Bible text versions: 'en'/'sw' are the offline open-source bibles bundled
 // with the app; the appniv/esv/msg ids stream online via /bible/passage.
-export type BibleVersion = Language | 'appniv' | 'esv' | 'msg';
+export type BibleVersion = Language | 'appniv' | 'msg';
 export interface ApiBibleVersionInfo {
   id: BibleVersion;
   name: string;
