@@ -1,6 +1,8 @@
 import { books } from './books.js';
 export { books };
 
+export { apiBibleVersions, isApiBibleVersion } from './bible-versions.js';
+
 export { extractReferences, createReferenceExtractor, referenceRules } from './references.js';
 export { getTikTokVideoId, getTikTokPlayerUrl, createNote } from './inspirations.js';
 export {

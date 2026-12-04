@@ -3,6 +3,8 @@ import { ActivityIndicator, Pressable, Share, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {
   formatReference,
+  isApiBibleVersion,
+  type BibleVersion,
   type Language,
   type Note,
   type Reference,
@@ -24,7 +26,7 @@ export function ScriptureSheet({
   compactPreview = false,
 }: {
   reference: Reference | null;
-  version?: Language;
+  version?: BibleVersion;
   compactPreview?: boolean;
   onClose: () => void;
   onInsert?: (text: string) => void;
@@ -35,7 +37,8 @@ export function ScriptureSheet({
 }) {
   const { colors, styles } = useUi();
   const { language: appLanguage, bibleLanguage, fontSize } = useApp();
-  const language = version ?? bibleLanguage;
+  // Book-name labels always render in a real language; api versions reuse the reader's language.
+  const language: Language = !version || isApiBibleVersion(version) ? bibleLanguage : (version as Language);
   const sw = appLanguage === 'sw';
   const key = reference
     ? `${language}:${reference.bookId}:${reference.chapter}:${reference.verseStart}:${reference.verseEnd}`

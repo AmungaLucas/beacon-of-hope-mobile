@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { DrawerActions, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { DrawerNavigationProp } from '@react-navigation/drawer';
 import { LinearGradient } from 'expo-linear-gradient';
-import { formatReference, type Language, type Note, type Reference } from '@bhope/shared';
+import { formatReference, type BibleVersion, type Language, type Note, type Reference } from '@bhope/shared';
 import { useApp } from '../lib/context';
 import { listBookmarks, listNotes, type Bookmark } from '../lib/storage';
 import { openMore, openNote, openTab, type DrawerRoutes } from '../navigation/actions';
@@ -16,7 +16,7 @@ export default function More() {
   const navigation = useNavigation<DrawerNavigationProp<DrawerRoutes>>();
   const params = useRoute().params as DrawerRoutes['MoreHome'];
   const [library, setLibrary] = useState<{ notes: Note[]; saved: Bookmark[] } | null>(null);
-  const [passageVersion, setPassageVersion] = useState<Language>('en');
+  const [passageVersion, setPassageVersion] = useState<BibleVersion>('en');
   const [passage, setPassage] = useState<Reference | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -213,7 +213,7 @@ export default function More() {
               {savedVerse.text}
             </Text>
             <Text style={{ fontFamily: fonts.medium, color: colors.muted, fontSize: 11 }}>
-              {formatReference({ ...savedVerse, verseStart: savedVerse.verse }, savedVerse.version)}
+              {formatReference({ ...savedVerse, verseStart: savedVerse.verse }, savedVerse.version === 'sw' ? 'sw' : 'en')}
             </Text>
           </Pressable>
         </View>

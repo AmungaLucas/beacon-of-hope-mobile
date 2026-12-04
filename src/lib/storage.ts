@@ -1,6 +1,8 @@
 import * as SQLite from 'expo-sqlite';
 import bible from '@bhope/bible-data';
-import type { Language, Note, Reference, Verse } from '@bhope/shared';
+import { books, isApiBibleVersion } from '@bhope/shared';
+import type { BibleVersion, Language, Note, Reference, Verse } from '@bhope/shared';
+import { api } from './api';
 export { bible };
 export interface Bookmark extends Verse {
   createdAt: string;
@@ -91,9 +93,51 @@ export async function deleteNote(id: string) {
   await initializeStorage();
   await (await db()).runAsync('DELETE FROM notes WHERE id = ?', [id]);
 }
-export async function getPassage(reference: Reference, version: Language): Promise<Verse[]> {
+// One upstream call may span at most 40 verses (the API clamps ranges);
+// whole chapters are fetched in windows until the chapter runs out.
+const API_WINDOW = 40;
+
+interface BiblePassageResponse {
+  translation: string;
+  reference: string;
+  text: string;
+  verses?: { verse: number; text: string }[];
+}
+
+async function fetchApiPassage(reference: Reference, version: BibleVersion): Promise<Verse[]> {
+  const rows: Verse[] = [];
+  const wholeChapter = !reference.verseEnd && !reference.verseStart;
+  const verseStart = Math.max(reference.verseStart ?? 1, 1);
+  const verseEnd = Math.min(wholeChapter ? 176 : reference.verseEnd ?? verseStart, 176);
+  let start = verseStart;
+  do {
+    const windowEnd = wholeChapter ? Math.min(start + API_WINDOW - 1, verseEnd) : verseEnd;
+    const data = await api<BiblePassageResponse>(
+      `/bible/passage?translation=${encodeURIComponent(version)}&bookId=${reference.bookId}&chapter=${reference.chapter}&verseStart=${start}&verseEnd=${windowEnd}`,
+    );
+    for (const verse of data.verses ?? []) {
+      if (typeof verse.verse === 'number' && typeof verse.text === 'string' && verse.text.trim()) {
+        rows.push({
+          version,
+          bookId: reference.bookId,
+          chapter: reference.chapter,
+          verse: verse.verse,
+          text: verse.text.trim(),
+        });
+      }
+    }
+    if (!wholeChapter) break;
+    const lastVerse = rows.length ? rows[rows.length - 1].verse : start;
+    start += API_WINDOW;
+    if (lastVerse < windowEnd) break; // chapter ended inside this window
+  } while (start <= verseEnd);
+  return rows;
+}
+
+export async function getPassage(reference: Reference, version: BibleVersion): Promise<Verse[]> {
   await initializeStorage();
-  return (await db()).getAllAsync<Verse>(
+  const connection = await db();
+  const local = await connection.getAllAsync<Verse>(
     'SELECT version, book_id AS bookId, chapter, verse, text FROM verses WHERE version = ? AND book_id = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse',
     [
       version,
@@ -103,9 +147,46 @@ export async function getPassage(reference: Reference, version: Language): Promi
       reference.verseEnd ?? reference.verseStart ?? 200,
     ],
   );
+  if (!isApiBibleVersion(version)) return local;
+  const wholeChapter = !reference.verseEnd && !reference.verseStart;
+  const verseStart = Math.max(reference.verseStart ?? 1, 1);
+  const verseEnd = Math.min(reference.verseEnd ?? verseStart, 176);
+  const covers =
+    local.length > 0 &&
+    local[0].verse <= verseStart &&
+    local[local.length - 1].verse >= verseEnd &&
+    (wholeChapter || local.length >= verseEnd - verseStart + 1);
+  if (covers) return local;
+  const fetched = await fetchApiPassage(reference, version);
+  if (fetched.length) {
+    await connection.withTransactionAsync(async () => {
+      for (const verse of fetched) {
+        await connection.runAsync(
+          'INSERT OR REPLACE INTO verses (version, book_id, chapter, verse, text) VALUES (?,?,?,?,?)',
+          [verse.version, verse.bookId, verse.chapter, verse.verse, verse.text],
+        );
+      }
+    });
+    return connection.getAllAsync<Verse>(
+      'SELECT version, book_id AS bookId, chapter, verse, text FROM verses WHERE version = ? AND book_id = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse',
+      [
+        version,
+        reference.bookId,
+        reference.chapter,
+        reference.verseStart ?? 1,
+        reference.verseEnd ?? reference.verseStart ?? 200,
+      ],
+    );
+  }
+  return local;
 }
-export async function getAvailableChapters(bookId: number, version: Language): Promise<number[]> {
+export async function getAvailableChapters(bookId: number, version: BibleVersion): Promise<number[]> {
   await initializeStorage();
+  if (isApiBibleVersion(version)) {
+    // Online bibles read on demand: every chapter of every book is reachable.
+    const book = books.find((item) => item.id === bookId);
+    return book ? Array.from({ length: book.chapters }, (_, index) => index + 1) : [];
+  }
   return (
     await (
       await db()
@@ -115,8 +196,9 @@ export async function getAvailableChapters(bookId: number, version: Language): P
     )
   ).map((row) => row.chapter);
 }
-export async function getAvailableBooks(version: Language): Promise<number[]> {
+export async function getAvailableBooks(version: BibleVersion): Promise<number[]> {
   await initializeStorage();
+  if (isApiBibleVersion(version)) return books.map((book) => book.id);
   return (
     await (
       await db()
@@ -126,7 +208,7 @@ export async function getAvailableBooks(version: Language): Promise<number[]> {
     )
   ).map((row) => row.id);
 }
-export async function searchBible(query: string, version: Language): Promise<Verse[]> {
+export async function searchBible(query: string, version: BibleVersion): Promise<Verse[]> {
   await initializeStorage();
   if (query.trim().length < 2) return [];
   const escaped = query.trim().replace(/[\\%_]/g, '\\$&');

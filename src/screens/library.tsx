@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { formatReference, type Reference, type Language } from '@bhope/shared';
+import { formatReference, type Reference, type BibleVersion, type Language } from '@bhope/shared';
 import { useApp } from '../lib/context';
 import { listBookmarks, type Bookmark } from '../lib/storage';
 import { Body, Empty, fonts, Icon, Label, Screen, Title, useUi } from '../components/ui';
@@ -11,7 +11,7 @@ export function SavedVerses() {
   const { language } = useApp();
   const sw = language === 'sw';
   const [items, setItems] = useState<Bookmark[]>([]);
-  const [version, setVersion] = useState<Language>('en');
+  const [version, setVersion] = useState<BibleVersion>('en');
   const [reference, setReference] = useState<Reference | null>(null);
   const [error, setError] = useState('');
   const refresh = useCallback(() => {
@@ -49,7 +49,7 @@ export function SavedVerses() {
             style={styles.card}
           >
             <View style={styles.row}>
-              <Label>{formatReference({ ...verse, verseStart: verse.verse }, verse.version)}</Label>
+              <Label>{formatReference({ ...verse, verseStart: verse.verse }, verse.version === 'sw' ? 'sw' : 'en')}</Label>
               <Icon name="bookmark" size={16} color={colors.green} />
             </View>
             <Text

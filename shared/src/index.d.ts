@@ -1,4 +1,15 @@
 export type Language = 'en' | 'sw';
+// Bible text versions: 'en'/'sw' are the offline open-source bibles bundled
+// with the app; the appniv/esv/msg ids stream online via /bible/passage.
+export type BibleVersion = Language | 'appniv' | 'esv' | 'msg';
+export interface ApiBibleVersionInfo {
+  id: BibleVersion;
+  name: string;
+  short: string;
+  copyright: string;
+}
+export declare const apiBibleVersions: ApiBibleVersionInfo[];
+export declare function isApiBibleVersion(version: string): boolean;
 export interface Book {
   id: number;
   en: string;
@@ -43,7 +54,7 @@ export interface Devotional {
   sw: DevotionalText;
 }
 export interface Verse {
-  version: Language;
+  version: BibleVersion;
   bookId: number;
   chapter: number;
   verse: number;
@@ -52,7 +63,7 @@ export interface Verse {
 export interface BibleData {
   fingerprint: string;
   sample: boolean;
-  versions: { id: Language; name: string; copyright: string }[];
+  versions: { id: BibleVersion; name: string; copyright: string }[];
   verses: Verse[];
 }
 export interface Note {

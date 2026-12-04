@@ -88,7 +88,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ? (preferredBible as Language)
         : available
           ? (preferred as Language)
-          : bible.versions[0].id;
+          : (bible.versions[0].id as Language);
       if (!preferredBible) await setPreference('bible-language', initialBibleLanguage);
       const savedTheme = await getPreference('theme');
       const size = Number(await getPreference('font-size'));

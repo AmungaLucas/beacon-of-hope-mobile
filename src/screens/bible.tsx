@@ -3,9 +3,12 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { goBack, type BibleParams } from '../navigation/actions';
 import {
+  apiBibleVersions,
   books,
   extractReferences,
   formatReference,
+  isApiBibleVersion,
+  type BibleVersion,
   type Verse,
   type Reference,
 } from '@bhope/shared';
@@ -36,6 +39,10 @@ export default function BibleScreen() {
   const { colors, styles } = useUi();
   const params = (useRoute().params ?? {}) as BibleParams;
   const { language: appLanguage, bibleLanguage: language, fontSize, setFontSize } = useApp();
+  const [version, setVersion] = useState<BibleVersion>(language);
+  useEffect(() => {
+    setVersion(language); // a language switch returns to that language's offline bible
+  }, [language]);
   const [bookId, setBookId] = useState(19);
   const [chapter, setChapter] = useState(23);
   const [verses, setVerses] = useState<Verse[]>([]);
@@ -47,7 +54,7 @@ export default function BibleScreen() {
   const [picker, setPicker] = useState<'book' | 'chapter' | 'range' | null>(null);
   const [bookQuery, setBookQuery] = useState('');
   const [loadedKey, setLoadedKey] = useState('');
-  const key = `${language}:${bookId}:${chapter}`;
+  const key = `${version}:${bookId}:${chapter}`;
   const loading = loadedKey !== key;
   const [error, setError] = useState('');
   const [highlight, setHighlight] = useState<number | undefined>();
@@ -82,7 +89,7 @@ export default function BibleScreen() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const availableBooks = await getAvailableBooks(language);
+      const availableBooks = await getAvailableBooks(version);
       const selectedBook = availableBooks.includes(bookId) ? bookId : availableBooks[0];
       if (!selectedBook) {
         if (active) {
@@ -95,14 +102,14 @@ export default function BibleScreen() {
         if (active) setBookId(selectedBook);
         return;
       }
-      const availableChapters = await getAvailableChapters(bookId, language);
+      const availableChapters = await getAvailableChapters(bookId, version);
       const selectedChapter = availableChapters.includes(chapter) ? chapter : availableChapters[0];
       if (selectedChapter !== chapter) {
         if (active) setChapter(selectedChapter);
         return;
       }
       const [passage, bookmarks] = await Promise.all([
-        getPassage({ bookId, chapter }, language),
+        getPassage({ bookId, chapter }, version),
         listBookmarks(),
       ]);
       if (active) {
@@ -121,14 +128,20 @@ export default function BibleScreen() {
       }
     })().catch(() => {
       if (active) {
-        setError('Your Bible library could not be opened.');
+        setError(
+          isApiBibleVersion(version)
+            ? sw
+              ? 'Tafsiri hii hutumia mtandao. Angalia uunganisho wako na ujaribu tena.'
+              : 'This translation streams online. Check your connection and try again.'
+            : 'Your Bible library could not be opened.',
+        );
         setLoadedKey(key);
       }
     });
     return () => {
       active = false;
     };
-  }, [language, bookId, chapter, key]);
+  }, [version, bookId, chapter, key]);
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
@@ -137,7 +150,7 @@ export default function BibleScreen() {
         return;
       }
       const reference = extractReferences(query)[0];
-      (reference ? getPassage(reference, language) : searchBible(query, language))
+      (reference ? getPassage(reference, version) : searchBible(query, version))
         .then((items) => {
           if (active) setResults(items);
         })
@@ -149,7 +162,7 @@ export default function BibleScreen() {
       active = false;
       clearTimeout(timer);
     };
-  }, [query, language]);
+  }, [query, version]);
   async function move(direction: number) {
     const index = chapters.indexOf(chapter) + direction;
     if (chapters[index]) {
@@ -161,7 +174,7 @@ export default function BibleScreen() {
     }
     const book = available[available.indexOf(bookId) + direction];
     if (book) {
-      const nextChapters = await getAvailableChapters(book, language);
+      const nextChapters = await getAvailableChapters(book, version);
       setBookId(book);
       setChapter(direction > 0 ? nextChapters[0] : nextChapters[nextChapters.length - 1]);
       setHighlight(undefined);
@@ -170,6 +183,12 @@ export default function BibleScreen() {
     }
   }
   const book = books.find((item) => item.id === bookId)!;
+  const versionMeta = [...bible.versions, ...apiBibleVersions].find((item) => item.id === version);
+  const offlineLabels: Record<string, string> = { en: 'KJV · offline', sw: 'Neno · offline' };
+  const versionOptions: { id: BibleVersion; label: string }[] = [
+    ...bible.versions.map((item) => ({ id: item.id, label: offlineLabels[item.id] ?? item.name })),
+    ...apiBibleVersions.map((item) => ({ id: item.id, label: item.short })),
+  ];
   const displayedVerses = range
     ? verses.filter((verse) => verse.verse >= range.start && verse.verse <= range.end)
     : verses;
@@ -231,7 +250,7 @@ export default function BibleScreen() {
             numberOfLines={1}
             style={{ fontFamily: fonts.body, fontSize: 10, color: colors.muted }}
           >
-            {bible.versions.find((v) => v.id === language)?.name}
+            {versionMeta?.name}
           </Text>
         </View>
         <Pressable
@@ -325,6 +344,39 @@ export default function BibleScreen() {
           borderWidth: 0,
         }}
       />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+        {versionOptions.map((item) => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Bible version ${item.label}`}
+            key={item.id}
+            onPress={() => {
+              setVersion(item.id);
+              setRange(null);
+              setHighlight(undefined);
+              setHighlightEnd(undefined);
+            }}
+            style={[
+              styles.chip,
+              {
+                minHeight: 31,
+                paddingHorizontal: 11,
+                backgroundColor: version === item.id ? colors.ink : colors.soft,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                { fontSize: 11 },
+                version === item.id && { color: '#fff' },
+              ]}
+            >
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
   return (
@@ -376,7 +428,7 @@ export default function BibleScreen() {
           ) : (
             <View style={{ gap: 2 }}>
               {displayedVerses.map((verse) => {
-                const selected = saved.has(`${language}:${bookId}:${chapter}:${verse.verse}`);
+                const selected = saved.has(`${version}:${bookId}:${chapter}:${verse.verse}`);
                 return (
                   <Pressable
                     accessibilityRole="button"
@@ -481,9 +533,7 @@ export default function BibleScreen() {
               Sample Bible · Psalm 23, John 1:1–10, John 3:16, and Philippians 4:6–7.
             </Body>
           ) : (
-            <Body muted>
-              {bible.versions.find((version) => version.id === language)?.copyright}
-            </Body>
+            <Body muted>{versionMeta?.copyright}</Body>
           )}
         </>
       )}
@@ -508,11 +558,11 @@ export default function BibleScreen() {
             />
           </View>
         </View>
-        <Body muted>{bible.versions.find((v) => v.id === language)?.copyright}</Body>
+        <Body muted>{versionMeta?.copyright}</Body>
       </Sheet>
       <ScriptureSheet
         reference={actions}
-        version={language}
+        version={version}
         onClose={() => setActions(null)}
         sourceNoteId={params.sourceNoteId}
         showOpenBible={false}
