@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 2,
+  "sources": [
+    {
+      "id": "web",
+      "language": "en",
+      "name": "World English Bible",
+      "abbreviation": "WEB",
+      "copyright": "World English Bible (Protestant edition). Public domain. World English Bible is a trademark of eBible.org. Source: https://ebible.org/engwebp/ . Scripture wording is unchanged; converted from the publisher's verse-per-line export for offline reading.",
+      "sourceUrl": "https://ebible.org/details.php?id=engwebp",
+      "licenseUrl": "https://ebible.org/engwebp/copyright.htm",
+      "archiveUrl": "https://ebible.org/Scriptures/engwebp_vpl.zip",
+      "archiveSha256": "8970a1482027f9417305ed3a4ff5166548fb36ad2dcdad29c041de294c3ac506",
+      "textFile": "engwebp_vpl.txt",
+      "textSha256": "a6df38da0fa7f92b7a5d249b14799dcfd583986db3fca0a3ab4c26857ca7d3f8"
+    },
+    {
+      "id": "kjv",
+      "language": "en",
+      "name": "King James Version",
+      "abbreviation": "KJV",
+      "copyright": "King James Version, standardized text of 1769. Public domain outside the United Kingdom; UK printing rights are subject to royal letters patent. This app retains the existing KJV import from eBible.org via the pinned Beacon of Hope source commit. Scripture wording is unchanged.",
+      "sourceUrl": "https://ebible.org/details.php?id=eng-kjv",
+      "licenseUrl": "https://ebible.org/details.php?id=eng-kjv",
+      "archiveUrl": "https://raw.githubusercontent.com/AmungaLucas/beacon-of-hope-mobile/43018c55098473ba4d332e11014abddd83cc0481/assets/private-bible/bible.json",
+      "format": "beacon-json",
+      "sourceVersion": "en",
+      "textFile": "kjv-source.json",
+      "textSha256": "70baa7782a1a8c8a9b1496363484d3c5dd9fb45a15b2b4918b877ecf82b4ed60"
+    },
+    {
+      "id": "onen",
+      "language": "sw",
+      "name": "Biblica® Open Kiswahili (Neno)",
+      "abbreviation": "ONEN",
+      "copyright": "Biblica® Toleo Wazi Neno: Bibilia Takatifu™. Copyright © 1984, 1989, 2009, 2015 Biblica, Inc. Licensed under Creative Commons Attribution-ShareAlike 4.0: https://creativecommons.org/licenses/by-sa/4.0/ . Source: https://ebible.org/swhonen/ . Scripture wording is unchanged; converted from the publisher's verse-per-line export for offline reading. The converted Scripture data remains available under CC BY-SA 4.0.",
+      "sourceUrl": "https://ebible.org/swhonen/copyright.htm",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "archiveUrl": "https://ebible.org/Scriptures/swhonen_vpl.zip",
+      "archiveSha256": "81443045998efee7fbbe48a5aa1fd26dbeb2101f05d844bafcdc5b1c21967fd9",
+      "textFile": "swhonen_vpl.txt",
+      "textSha256": "7db71ee242846d09b0c1e85df9fa3f86416351a0e32dd425d8c731ebabd2338e"
+    }
+  ]
+}

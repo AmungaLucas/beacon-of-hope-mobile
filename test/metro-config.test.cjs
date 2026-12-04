@@ -16,7 +16,12 @@ function load(platform, sample = false) {
   const files = getBiblePaths(projectRoot, paths);
   const folders = [paths.join(root, 'node_modules'), paths.join(root, 'shared')];
   const exclusions = [/excluded-default/];
-  const defaults = { projectRoot, watchFolders: folders, resolver: { blockList: exclusions } };
+  const defaults = {
+    projectRoot,
+    watchFolders: folders,
+    resolver: { blockList: exclusions, assetExts: ['png'] },
+    server: {},
+  };
   const module = { exports: {} };
   vm.runInNewContext(source, {
     __dirname: projectRoot,
@@ -53,7 +58,7 @@ for (const platform of ['win32', 'linux']) {
       'android',
     );
     assert.equal(resolution.filePath, files.destination);
-    assert.notEqual(resolution.filePath, files.source);
+    assert.notEqual(resolution.filePath, files.legacy);
   });
   test(`${platform}: Expo's watch folders and block-list flags remain unchanged`, () => {
     const { config, folders, exclusions } = load(platform);
@@ -88,59 +93,49 @@ test('other imports still delegate to Expo resolution unchanged', () => {
   assert.equal(config.resolver.resolveRequest(context, 'react', 'android'), 'resolved');
 });
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bhope bible (test)-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const project = root;
-  fs.mkdirSync(project, { recursive: true });
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'bhope bible (test)-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
   const files = getBiblePaths(project);
-  function write(data) {
-    fs.mkdirSync(path.dirname(files.source), { recursive: true });
-    fs.writeFileSync(files.source, data);
+  function write(file, overrides = {}) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        fingerprint: 'open-fixture',
+        sample: false,
+        versions: [{ id: 'web', language: 'en', name: 'Open fixture', copyright: 'Fixture' }],
+        verses: [{ version: 'web', bookId: 1, chapter: 1, verse: 1, text: 'Fixture' }],
+        ...overrides,
+      }),
+    );
   }
   return { project, files, write };
 }
-test('the existing pack becomes an identical regular file inside the mobile project', (t) => {
+test('fresh clones use the committed offline pack without a developer-local import', (t) => {
   const { project, files, write } = fixture(t);
-  const contents = JSON.stringify({
-    fingerprint: 'full',
-    versions: ['en', 'sw'],
-    text: 'Neno · hope',
-  });
-  write(contents);
-  assert.equal(prepareBible(project, 'full'), files.destination);
-  assert.equal(fs.readFileSync(files.destination, 'utf8'), contents);
-  assert.equal(fs.lstatSync(files.destination).isSymbolicLink(), false);
-  assert.equal(fs.readFileSync(files.source, 'utf8'), contents);
+  write(files.destination);
+  assert.equal(prepareBible(project), files.destination);
+  assert.equal(fs.existsSync(files.legacy), false);
 });
-test('an unchanged Bible keeps its timestamp while a replaced pack updates the prepared copy', (t) => {
+test('a legacy local NIV/SRUV import cannot replace the bundled open editions', (t) => {
   const { project, files, write } = fixture(t);
-  write('{"fingerprint":"first"}');
-  prepareBible(project, 'full');
+  write(files.destination);
+  write(files.legacy, { fingerprint: 'legacy-private-pack' });
+  const original = fs.readFileSync(files.destination, 'utf8');
   const old = new Date('2020-01-01T00:00:00Z');
   fs.utimesSync(files.destination, old, old);
-  prepareBible(project, 'full');
+  assert.equal(prepareBible(project), files.destination);
+  assert.equal(fs.readFileSync(files.destination, 'utf8'), original);
   assert.equal(fs.statSync(files.destination).mtimeMs, old.getTime());
-  write('{"fingerprint":"second"}');
-  prepareBible(project, 'full');
-  assert.equal(JSON.parse(fs.readFileSync(files.destination, 'utf8')).fingerprint, 'second');
-  assert.deepEqual(fs.readdirSync(path.dirname(files.destination)), ['bible.json']);
 });
-test('fresh clones and explicit sample mode do not create private Bible assets', (t) => {
+test('a missing full pack fails clearly instead of silently bundling the sample', (t) => {
   const { project, files, write } = fixture(t);
-  assert.equal(prepareBible(project, 'full'), files.sample);
-  assert.equal(fs.existsSync(files.destination), false);
-  write('{"fingerprint":"full"}');
+  write(files.sample, { sample: true });
+  assert.throws(() => prepareBible(project), /offline Bible pack is missing/);
   assert.equal(prepareBible(project, 'sample'), files.sample);
-  assert.equal(fs.existsSync(files.destination), false);
 });
-test('removing the source pack keeps serving the prepared text instead of the sample', (t) => {
-  // The prepared copy is versioned with the repo (assets/private-bible), so it
-  // is never stale relative to a build made from a checkout: builds keep the
-  // licensed text and only fall back to the sample when no asset exists at all.
+test('a sample cannot masquerade as a full offline Bible', (t) => {
   const { project, files, write } = fixture(t);
-  write('{"fingerprint":"full"}');
-  prepareBible(project, 'full');
-  fs.unlinkSync(files.source);
-  assert.equal(prepareBible(project, 'full'), files.destination);
-  assert.equal(fs.readFileSync(files.destination, 'utf8'), '{"fingerprint":"full"}');
+  write(files.destination, { sample: true });
+  assert.throws(() => prepareBible(project), /offline Bible pack is invalid/);
 });

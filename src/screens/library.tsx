@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { formatReference, type Reference, type BibleVersion, type Language } from '@bhope/shared';
+import { formatReference, type Reference, type Verse } from '@bhope/shared';
 import { useApp } from '../lib/context';
-import { listBookmarks, type Bookmark } from '../lib/storage';
+import { getSavedVerseLanguage, listBookmarks, type Bookmark } from '../lib/storage';
 import { Body, Empty, fonts, Icon, Label, Screen, Title, useUi } from '../components/ui';
 import { ScriptureSheet } from '../components/scripture-sheet';
 export function SavedVerses() {
@@ -11,7 +11,7 @@ export function SavedVerses() {
   const { language } = useApp();
   const sw = language === 'sw';
   const [items, setItems] = useState<Bookmark[]>([]);
-  const [version, setVersion] = useState<BibleVersion>('en');
+  const [savedVerse, setSavedVerse] = useState<Verse | undefined>();
   const [reference, setReference] = useState<Reference | null>(null);
   const [error, setError] = useState('');
   const refresh = useCallback(() => {
@@ -38,7 +38,7 @@ export function SavedVerses() {
             key={`${verse.version}:${verse.bookId}:${verse.chapter}:${verse.verse}`}
             accessibilityRole="button"
             onPress={() => {
-              setVersion(verse.version);
+              setSavedVerse(verse);
               setReference({
                 bookId: verse.bookId,
                 chapter: verse.chapter,
@@ -49,7 +49,12 @@ export function SavedVerses() {
             style={styles.card}
           >
             <View style={styles.row}>
-              <Label>{formatReference({ ...verse, verseStart: verse.verse }, verse.version === 'sw' ? 'sw' : 'en')}</Label>
+              <Label>
+                {formatReference(
+                  { ...verse, verseStart: verse.verse },
+                  getSavedVerseLanguage(verse.version),
+                )}
+              </Label>
               <Icon name="bookmark" size={16} color={colors.green} />
             </View>
             <Text
@@ -71,7 +76,8 @@ export function SavedVerses() {
       )}
       <ScriptureSheet
         reference={reference}
-        version={version}
+        version={savedVerse?.version}
+        savedVerse={savedVerse}
         onClose={() => setReference(null)}
         onBookmarkChange={refresh}
       />

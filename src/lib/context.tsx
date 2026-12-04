@@ -1,7 +1,8 @@
 import { createContext, useContext, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { devotionalSeeds, type Devotional, type Language } from '@bhope/shared';
-import { bible, getPreference, initializeStorage, setPreference } from './storage';
+import { getBibleVersion, getPreference, initializeStorage, setPreference } from './storage';
 import { api, apiUrl } from './api';
+import { restoreBibleEdition } from './bible-catalog';
 import { isTheme, type ThemeId } from './themes';
 export interface AccountUser {
   id: string;
@@ -15,6 +16,8 @@ interface AppState {
   language: Language;
   setLanguage: (language: Language) => void;
   bibleLanguage: Language;
+  bibleVersion: string;
+  setBibleVersion: (version: string) => void;
   setBibleLanguage: (language: Language) => void;
   theme: ThemeId;
   setTheme: (theme: ThemeId) => void;
@@ -56,6 +59,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   const [language, updateLanguage] = useState<Language>('en');
   const [bibleLanguage, updateBibleLanguage] = useState<Language>('en');
+  const [bibleVersion, updateBibleVersion] = useState(() => getBibleVersion('en').id);
   const [theme, updateTheme] = useState<ThemeId>('evergreen');
   const [fontSize, updateSize] = useState(20);
   const [ready, setReady] = useState(false);
@@ -82,20 +86,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setError('');
       await initializeStorage();
       const preferred = await getPreference('language');
-      const available = bible.versions.some((version) => version.id === preferred);
+      const available = preferred === 'en' || preferred === 'sw';
       const preferredBible = await getPreference('bible-language');
-      const initialBibleLanguage = bible.versions.some((version) => version.id === preferredBible)
-        ? (preferredBible as Language)
-        : available
-          ? (preferred as Language)
-          : (bible.versions[0].id as Language);
+      const initialBibleLanguage =
+        preferredBible === 'en' || preferredBible === 'sw'
+          ? preferredBible
+          : available
+            ? (preferred as Language)
+            : 'en';
+      const edition = restoreBibleEdition(
+        await getPreference('bible-version'),
+        initialBibleLanguage,
+      );
       if (!preferredBible) await setPreference('bible-language', initialBibleLanguage);
       const savedTheme = await getPreference('theme');
       const size = Number(await getPreference('font-size'));
       const cache = await getPreference('devotionals-cache');
       if (active) {
         updateLanguage(available ? (preferred as Language) : 'en');
-        updateBibleLanguage(initialBibleLanguage);
+        updateBibleLanguage(edition.language ?? initialBibleLanguage);
+        updateBibleVersion(edition.id);
         if (isTheme(savedTheme)) updateTheme(savedTheme);
         if (size >= 16 && size <= 28) updateSize(size);
         if (cache) {
@@ -133,12 +143,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setError('Your language preference could not be saved.'),
     );
   };
-  const changeBibleLanguage = (value: Language) => {
-    updateBibleLanguage(value);
-    void setPreference('bible-language', value).catch(() =>
-      setError('Your Bible language could not be saved.'),
+  const changeBibleVersion = useCallback((value: string) => {
+    const edition = getBibleVersion(value);
+    updateBibleVersion(edition.id);
+    updateBibleLanguage(edition.language ?? 'en');
+    void setPreference('bible-version', edition.id).catch(() =>
+      setError('Your Bible edition could not be saved.'),
     );
-  };
+  }, []);
+  const changeBibleLanguage = useCallback(
+    (value: Language) => {
+      changeBibleVersion(getBibleVersion(value).id);
+    },
+    [changeBibleVersion],
+  );
   const changeTheme = (value: ThemeId) => {
     updateTheme(value);
     void setPreference('theme', value).catch(() => setError('Your theme could not be saved.'));
@@ -158,6 +176,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         language,
         setLanguage: changeLanguage,
         bibleLanguage,
+        bibleVersion,
+        setBibleVersion: changeBibleVersion,
         setBibleLanguage: changeBibleLanguage,
         theme,
         setTheme: changeTheme,

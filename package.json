@@ -50,7 +50,7 @@
     "lint": "expo lint",
     "test": "node --test test/*.test.cjs shared/test/*.test.mjs",
     "editor:build": "node scripts/build-editor.mjs",
-    "bible:import": "node scripts/import-bibles.mjs",
+    "bible:import": "node scripts/build-offline-bibles.mjs",
     "mobile:connect": "node scripts/connect-mobile-api.mjs",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,json}\" \"test/*.cjs\" \"scripts/*.mjs\" \"shared/src/**/*.{js,json}\" \"docs/*.md\" README.md package.json .prettierrc.json"
   },

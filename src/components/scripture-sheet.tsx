@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import {
-  formatReference,
-  isApiBibleVersion,
-  type BibleVersion,
-  type Language,
-  type Note,
-  type Reference,
-  type Verse,
-} from '@bhope/shared';
+import { formatReference, type Note, type Reference, type Verse } from '@bhope/shared';
 import { useApp } from '../lib/context';
-import { bible, getPassage, listBookmarks, listNotes, toggleBookmark } from '../lib/storage';
+import {
+  bible,
+  getPassage,
+  getBibleVersion,
+  getSavedVerseLanguage,
+  listBookmarks,
+  listNotes,
+  toggleBookmark,
+} from '../lib/storage';
 import { insertIntoNote, openBible } from '../navigation/actions';
 import { Body, Button, fonts, Icon, Sheet, useUi, type IconName } from './ui';
 export function ScriptureSheet({
@@ -23,10 +23,12 @@ export function ScriptureSheet({
   onBookmarkChange,
   showOpenBible = true,
   version,
+  savedVerse,
   compactPreview = false,
 }: {
   reference: Reference | null;
-  version?: BibleVersion;
+  version?: string;
+  savedVerse?: Verse;
   compactPreview?: boolean;
   onClose: () => void;
   onInsert?: (text: string) => void;
@@ -36,12 +38,12 @@ export function ScriptureSheet({
   showOpenBible?: boolean;
 }) {
   const { colors, styles } = useUi();
-  const { language: appLanguage, bibleLanguage, fontSize } = useApp();
-  // Book-name labels always render in a real language; api versions reuse the reader's language.
-  const language: Language = !version || isApiBibleVersion(version) ? bibleLanguage : (version as Language);
+  const { language: appLanguage, bibleVersion, setBibleVersion, fontSize } = useApp();
+  const selection = version ?? bibleVersion;
+  const language = getSavedVerseLanguage(selection);
   const sw = appLanguage === 'sw';
   const key = reference
-    ? `${language}:${reference.bookId}:${reference.chapter}:${reference.verseStart}:${reference.verseEnd}`
+    ? `${selection}:${reference.bookId}:${reference.chapter}:${reference.verseStart}:${reference.verseEnd}`
     : '';
   const [data, setData] = useState<{
     key: string;
@@ -49,13 +51,19 @@ export function ScriptureSheet({
     saved: string[];
     notes: Note[];
   }>({ key: '', verses: [], saved: [], notes: [] });
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState({ key: '', message: '' });
+  const error = failure.key === key ? failure.message : '';
+  const setError = useCallback((message: string) => setFailure({ key, message }), [key]);
   const [notice, setNotice] = useState('');
   const [choosingNote, setChoosingNote] = useState(false);
   useEffect(() => {
     if (!reference) return;
     let active = true;
-    Promise.all([getPassage(reference, language), listBookmarks(), listNotes()])
+    Promise.all([
+      savedVerse ? Promise.resolve([savedVerse]) : getPassage(reference, selection),
+      listBookmarks(),
+      listNotes(),
+    ])
       .then(([verses, bookmarks, notes]) => {
         if (active) {
           setData({
@@ -77,7 +85,7 @@ export function ScriptureSheet({
     return () => {
       active = false;
     };
-  }, [reference, language, key]);
+  }, [reference, selection, key, savedVerse, setError]);
   const loading = Boolean(reference) && data.key !== key;
   const passageText = reference
     ? `${formatReference(reference, language)}\n${data.verses.map((verse) => `${verse.verse} ${verse.text}`).join('\n')}`
@@ -117,12 +125,19 @@ export function ScriptureSheet({
     }
   }
   function openReader() {
+    let readerVersion: string;
+    try {
+      readerVersion = getBibleVersion(selection).id;
+    } catch {
+      readerVersion = getBibleVersion(language).id;
+    }
+    setBibleVersion(readerVersion);
     if (onOpenBible)
       void onOpenBible(reference!)
         .then(onClose)
         .catch(() => setError('Your note could not be saved before opening the Bible.'));
     else {
-      openBible(reference!, sourceNoteId);
+      openBible(reference!, sourceNoteId, readerVersion);
       onClose();
     }
   }
@@ -270,6 +285,9 @@ export function ScriptureSheet({
         <Text style={styles.error}>{error}</Text>
       ) : data.verses.length ? (
         <>
+          {savedVerse ? (
+            <Body muted>{sw ? 'Maandishi yako yaliyohifadhiwa' : 'Previously saved text'}</Body>
+          ) : null}
           {compactPreview ? (
             <Text
               numberOfLines={4}

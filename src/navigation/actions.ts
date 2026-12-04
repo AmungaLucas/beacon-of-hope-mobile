@@ -8,6 +8,7 @@ import { createNote, type Note, type Reference } from '@bhope/shared';
 import { saveNote } from '../lib/storage';
 
 export type BibleParams = {
+  version?: string;
   book?: number;
   chapter?: number;
   verse?: number;
@@ -58,8 +59,9 @@ export function goBack() {
 export function openDrawer() {
   openTab('More', { screen: 'MoreHome', params: { openDrawer: `${Date.now()}` } });
 }
-export function openBible(reference: Reference, sourceNoteId?: string) {
+export function openBible(reference: Reference, sourceNoteId?: string, version?: string) {
   navigate('BibleReader', {
+    version,
     book: reference.bookId,
     chapter: reference.chapter,
     verse: reference.verseStart,

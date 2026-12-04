@@ -1,38 +1,85 @@
-# Bible text (NIV English + SRUV Swahili)
+# Complete offline Bible packs
 
-The full licensed text lives **in the repository** at
-`assets/private-bible/bible.json` — a plain clone already ships both
-translations. Licensing: see `docs/BIBLE-LICENSES.md` (NIV © Biblica; SRUV ©
-Bible Society of Kenya and Bible Society of Tanzania). Do not redistribute the
-file outside the app.
+The production/default pack is committed at `assets/bibles/offline.json`.
+A plain clone and a normal Expo/EAS build include all three complete open editions.
+Metro resolves that file directly within the mobile project root. A missing
+or invalid pack fails the build instead of silently shipping a sample.
 
-Resolution order (Metro via `config/prepare-bible.cjs`):
+The former `.local/bible.json` override is ignored. The old private NIV/SRUV
+asset and private XML import scripts have been removed from the current tree.
+Existing user notes, bookmarks, preferences and the database name
+`beacon-of-hope.db` are preserved. Only the Bible verse table is refreshed.
 
-1. `.local/bible.json` — developer-local override, git-ignored (used for fresh
-   imports before committing);
-2. `assets/private-bible/bible.json` — the committed licensed text;
-3. `shared/src/bible.demo.json` — public-domain sample, only when 1 and 2 are
-   missing.
+## Pinned source exports
 
-## Re-importing / updating the text
+The publisher URLs, SHA-256 checksums, languages and license notices are in
+`config/offline-bibles.json`. The current sources were retrieved on
+4 December 2026:
 
-```bash
-node scripts/import-bible-xml.cjs /path/to/EnglishNIVBible.xml /path/to/SwahiliBible.xml
+| Edition | Publisher export | Readable verses | Books | Chapters |
+| --- | --- | ---: | ---: | ---: |
+| WEB | engwebp_vpl.txt | 31,098 | 66 | 1,189 |
+| KJV | Pinned upstream KJV import | 31,102 | 66 | 1,189 |
+| ONEN | swhonen_vpl.txt | 31,103 | 66 | 1,189 |
+
+Counts follow the source edition. WEB contains five intentionally empty source
+references; these are recorded in `coverage.web.omitted`. Their wording is
+never supplied from another translation and later verses are not renumbered.
+Verse-count parity between translations is not required.
+
+## Rebuild the open pack
+
+Download the WEB and Neno publisher archives linked in the manifest and
+extract their `*_vpl.txt` files to a local directory. KJV retains the existing
+upstream import pinned to commit `43018c5`; download the source JSON at its
+manifest URL as `kjv-source.json` into the same directory. The importer selects
+only its English KJV rows. Archives and raw inputs need not be committed. To rebuild from that directory:
+
+```sh
+npm run bible:import -- /path/to/extracted-sources
 ```
 
-The script parses both XMLs, validates the canon (**66 books, 1,189 chapters,
-31,102 verses per translation**), spot-checks Genesis 1:1 and John 3:16 in both
-languages, writes `.local/bible.json` (mode 600) and copies it to
-`assets/private-bible/bible.json`. Commit the result to ship the update.
+The script checks the pinned text checksums, rejects duplicate/invalid
+references, validates all 66 books and 1,189 chapters for each edition, and
+regenerates `assets/bibles/offline.json` and the explicit development sample.
+It hashes all edition metadata and verse content for the import fingerprint.
+Review source/license changes and update the pinned manifest intentionally
+before importing a newer publisher export. No network is used by the build
+script or the mobile SQLite import.
 
-Fingerprint of the current import: `bhope-niv-sruv-9f3cedb2d537`.
+## Verify
 
-## After pulling or importing
-
-```bash
-npx expo start --clear
+```sh
+npm test
+npm run typecheck
+npm run lint
+npx expo export --platform android --no-bytecode --output-dir .local/android-bible-check
 ```
 
-The app detects the new fingerprint on launch and rebuilds its local SQLite
-store; the Bible tab then serves real NIV / SRUV text with no "sample" banner
-(see `src/screens/bible.tsx`, `src/components/scripture-sheet.tsx`).
+Storage tests use real local SQLite with network access unavailable to the
+reader. They cover first installation, restart, incomplete-import repair,
+aliases/ranges, literal text search, import rollback and preservation of notes,
+preferences and saved text. The shipped-pack test checks all three complete canons. Online passage tests
+use simulated API responses and verify large ranges, whole chapters and
+unprovisioned-edition errors without contacting a Bible provider.
+
+On the phone, pull the update and restart Metro with `npx expo start --clear`.
+Check Genesis 1, Psalm 119, John 1:1–10 and Revelation 22 in both languages,
+then switch between the reader, a detected note reference and saved verses.
+
+For a standalone app, enable airplane mode before its first launch. For Expo
+Go, first load the development app from Metro; disable internet while keeping
+local Wi-Fi to Metro if it needs to reload. These open editions need no server
+or account. Full text of NIV/The Message remains outside this offline pack.
+
+
+## Online editions
+
+The existing App NIV and The Message selections are preserved. These use the
+server's `/api/v1/bible/passage` endpoint and require the edition to be enabled
+for the server's provider account. The Message returns its provisioning error
+until configured; the app never substitutes another translation's wording.
+Online reads request only the selected passage in windows of at most 40
+verses. A previously cached single verse cannot truncate a whole chapter.
+Word searches use the offline texts; online searches accept Scripture
+references. Licensed online text is not bulk-downloaded into the offline pack.

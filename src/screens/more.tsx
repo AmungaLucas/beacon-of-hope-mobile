@@ -3,9 +3,9 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { DrawerActions, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import type { DrawerNavigationProp } from '@react-navigation/drawer';
 import { LinearGradient } from 'expo-linear-gradient';
-import { formatReference, type BibleVersion, type Language, type Note, type Reference } from '@bhope/shared';
+import { formatReference, type Note, type Reference } from '@bhope/shared';
 import { useApp } from '../lib/context';
-import { listBookmarks, listNotes, type Bookmark } from '../lib/storage';
+import { getSavedVerseLanguage, listBookmarks, listNotes, type Bookmark } from '../lib/storage';
 import { openMore, openNote, openTab, type DrawerRoutes } from '../navigation/actions';
 import { Body, Button, Icon, Label, Screen, fonts, useUi } from '../components/ui';
 import { ScriptureSheet } from '../components/scripture-sheet';
@@ -16,7 +16,7 @@ export default function More() {
   const navigation = useNavigation<DrawerNavigationProp<DrawerRoutes>>();
   const params = useRoute().params as DrawerRoutes['MoreHome'];
   const [library, setLibrary] = useState<{ notes: Note[]; saved: Bookmark[] } | null>(null);
-  const [passageVersion, setPassageVersion] = useState<BibleVersion>('en');
+  const [selectedSavedVerse, setSelectedSavedVerse] = useState<Bookmark | undefined>();
   const [passage, setPassage] = useState<Reference | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -196,7 +196,7 @@ export default function More() {
             accessibilityRole="button"
             accessibilityLabel="Read your saved verse"
             onPress={() => {
-              setPassageVersion(savedVerse.version);
+              setSelectedSavedVerse(savedVerse);
               setPassage({
                 bookId: savedVerse.bookId,
                 chapter: savedVerse.chapter,
@@ -213,7 +213,10 @@ export default function More() {
               {savedVerse.text}
             </Text>
             <Text style={{ fontFamily: fonts.medium, color: colors.muted, fontSize: 11 }}>
-              {formatReference({ ...savedVerse, verseStart: savedVerse.verse }, savedVerse.version === 'sw' ? 'sw' : 'en')}
+              {formatReference(
+                { ...savedVerse, verseStart: savedVerse.verse },
+                getSavedVerseLanguage(savedVerse.version),
+              )}
             </Text>
           </Pressable>
         </View>
@@ -245,7 +248,8 @@ export default function More() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <ScriptureSheet
         reference={passage}
-        version={passageVersion}
+        version={selectedSavedVerse?.version}
+        savedVerse={selectedSavedVerse}
         onBookmarkChange={() => {
           void listBookmarks()
             .then((saved) => setLibrary((current) => (current ? { ...current, saved } : current)))

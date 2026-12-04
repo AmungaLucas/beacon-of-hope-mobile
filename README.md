@@ -1,6 +1,6 @@
 # Beacon of Hope · Mobile (Expo)
 
-An Android-first Christian devotional app with an offline Bible reader and a Scripture-aware notebook, built with **Expo SDK 58**, React Native, and TypeScript. This is the standalone mobile app repo, split out of the [bhope monorepo](https://github.com/amungadev-ai/bhope) (the backend lives in `bhope-api`, the editor/admin console in `bhope-dashboard`; the shared parser ships inside this repo as `shared/`).
+An Android-first Christian devotional app with an offline Bible reader and a Scripture-aware notebook, built with **Expo SDK 58**, React Native, and TypeScript. This is the standalone mobile repository. The backend is [AmungaLucas/beacon_of_hope](https://github.com/AmungaLucas/beacon_of_hope), the dashboard is [AmungaLucas/beacon-of-hope-dashboard](https://github.com/AmungaLucas/beacon-of-hope-dashboard), and the shared parser ships inside this repository as `shared/`.
 
 ## Run on your phone
 
@@ -15,24 +15,38 @@ Connect the computer and phone to the same Wi-Fi, then scan the terminal QR code
 
 The app opens in Expo Go without running the API: daily devotionals, Bible reading, and the local notebook all work offline.
 
-## Load your complete NIV and Swahili Bibles
+## Offline Bible library
 
-The repo includes a small development Bible sample (`shared/src/bible.demo.json`) so a fresh clone runs immediately. The English sample is KJV; Swahili development renderings are clearly labelled and **are not SRUV**.
+A fresh clone includes the full **World English Bible (WEB)**, **King James Version
+(KJV)** and **Biblica® Open Kiswahili (Neno / ONEN)** in `assets/bibles/offline.json`. Each contains
+66 books and 1,189 chapters. No XML imports, account, API key or first-time
+network download are needed to read them. The small development sample is
+used only when `BHOPE_BIBLE_MODE=sample` is explicitly selected.
 
-For the ready-to-install Bible pack supplied with the 0.6 update, extract `bhope-full-bibles.zip` into the repository root. It places the complete library at `.local/bible.json`; restart Expo with a cleared cache.
+Translation IDs (`web`, `onen`) are separate from interface languages (`en`,
+`sw`). Scripture popups, search, range selection and devotional/journey
+readings resolve the same local editions. Existing notebook and saved-verse
+records are preserved when the Bible tables update. Saved text from a removed
+edition keeps its original wording.
 
-Alternatively, keep the original uploaded XML files on your computer, then run from the repository root:
+After pulling this fix, stop Metro and restart with a cleared cache:
 
 ```sh
-npm run bible:import -- --english "/path/to/EnglishNIVBible.xml" --swahili "/path/to/SwahiliBible.xml"
-npm start -- --clear
+npm ci
+npx expo start --clear
 ```
 
-On Windows, supply your own quoted paths, for example `"C:\Users\YourName\Downloads\EnglishNIVBible.xml"`.
+For a standalone build, the open texts are in the Android bundle from the
+first launch. Expo Go still needs to load the development bundle from Metro;
+keep the computer and phone connected to the same Wi-Fi while testing with
+internet access disabled. Once the app is open, reading does not call the API.
 
-The importer validates XML, rejects custom entities, checks reference ranges and duplicates, preserves the translation's own verse numbering, and writes `.local/bible.json`. The supplied files were tested: **31,102 verses per language, 66 books per language**. At Metro startup, the generated library is copied into the Git-ignored `assets/private-bible/` folder and resolved normally inside this project (`config/prepare-bible.cjs` + `metro.config.js`). The app automatically bundles the local library and prepares its SQLite database on first launch; importing a new library preserves notebook entries and bookmarks.
-
-Full Bible texts, generated imports, environment files, and databases are excluded from Git. Confirm the appropriate edition and publisher permissions before distributing a build containing licensed translations. NIV AI use requires specific permission from Biblica: https://www.biblica.com/permissions/ . The uploaded Swahili file identifies itself as SRUV, © 2005 Bible Society of Kenya and Bible Society of Tanzania.
+NIV and The Message are intended to use a licensed online API and are not
+bundled in the offline pack. This change does not configure or verify their
+provider access.
+See [docs/BIBLE-IMPORT.md](docs/BIBLE-IMPORT.md) for reproducible imports,
+source checksums and offline verification, and
+[docs/BIBLE-LICENSES.md](docs/BIBLE-LICENSES.md) for attribution.
 
 ## Connect the app to the API
 
@@ -55,7 +69,7 @@ Restart Expo. `localhost` on a physical phone points to the phone, so use the co
 | `npm run lint` | `expo lint` |
 | `npm test` | Mobile unit tests (`test/*.test.cjs`) and shared parser tests (`shared/test/*.test.mjs`) |
 | `npm run editor:build` | Regenerate `src/lib/editor-runtime.generated.ts` from `shared/src/editor-runtime.js` (Hermes does not preserve function source at runtime) |
-| `npm run bible:import` | Import full Bible XML files into `.local/bible.json` |
+| `npm run bible:import -- /path/to/extracted-sources` | Rebuild the pinned open Bible pack from publisher VPL files |
 | `npm run mobile:connect` | Point `.env` at the hosted API, preserving other settings |
 | `npm run format` | Prettier |
 
@@ -68,7 +82,7 @@ App.tsx, index.ts     Expo entry and root component
 app.json              Expo configuration (bundle id ke.co.billucsolutions.beaconofhope)
 assets/, src/         App source: navigation, screens, editor, SQLite storage
 config/               prepare-bible.cjs (Metro bible-data resolution)
-test/                 Node unit tests (API client, polling, Metro config)
+test/                 Node unit tests (API client, polling, Metro config, full offline Bible pack and SQLite import)
 scripts/              editor:build, bible:import, mobile:connect helpers
 shared/               Book names, reference parser, devotional content, types
 docs/                 Architecture, mobile↔API contract, AI access, giving, version notes

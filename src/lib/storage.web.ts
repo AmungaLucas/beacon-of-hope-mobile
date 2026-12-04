@@ -1,5 +1,9 @@
 import bible from '@bhope/bible-data';
-import type { Language, Note, Reference, Verse } from '@bhope/shared';
+import type { Note, Reference, Verse } from '@bhope/shared';
+import { getBibleVersion } from './bible-catalog';
+import { books, isApiBibleVersion } from '@bhope/shared';
+import { fetchApiPassage } from './api-bible';
+export { getBibleVersion, getBibleLanguage, getSavedVerseLanguage } from './bible-catalog';
 export { bible };
 export interface Bookmark extends Verse {
   createdAt: string;
@@ -38,33 +42,49 @@ export async function deleteNote(id: string) {
     (await listNotes()).filter((note) => note.id !== id),
   );
 }
-export async function getPassage(reference: Reference, version: Language): Promise<Verse[]> {
-  return bible.verses.filter(
-    (verse) =>
-      verse.version === version &&
-      verse.bookId === reference.bookId &&
-      verse.chapter === reference.chapter &&
-      verse.verse >= (reference.verseStart ?? 1) &&
-      verse.verse <= (reference.verseEnd ?? reference.verseStart ?? 200),
-  );
+export async function getPassage(reference: Reference, selection: string): Promise<Verse[]> {
+  if (isApiBibleVersion(selection)) return fetchApiPassage(reference, selection);
+  const version = getBibleVersion(selection).id;
+  return bible.verses
+    .filter(
+      (verse) =>
+        verse.version === version &&
+        verse.bookId === reference.bookId &&
+        verse.chapter === reference.chapter &&
+        verse.verse >= (reference.verseStart ?? 1) &&
+        verse.verse <= (reference.verseEnd ?? reference.verseStart ?? 200),
+    )
+    .sort((a, b) => a.verse - b.verse);
 }
-export async function getAvailableChapters(bookId: number, version: Language): Promise<number[]> {
+export async function getAvailableChapters(bookId: number, selection: string): Promise<number[]> {
+  if (isApiBibleVersion(selection)) {
+    const book = books.find((item) => item.id === bookId);
+    return book ? Array.from({ length: book.chapters }, (_, index) => index + 1) : [];
+  }
+  const version = getBibleVersion(selection).id;
   return [
     ...new Set(
       bible.verses
         .filter((verse) => verse.version === version && verse.bookId === bookId)
         .map((verse) => verse.chapter),
     ),
-  ];
+  ].sort((a, b) => a - b);
 }
-export async function getAvailableBooks(version: Language): Promise<number[]> {
+export async function getAvailableBooks(selection: string): Promise<number[]> {
+  if (isApiBibleVersion(selection)) return books.map((book) => book.id);
+  const version = getBibleVersion(selection).id;
   return [
     ...new Set(
       bible.verses.filter((verse) => verse.version === version).map((verse) => verse.bookId),
     ),
-  ];
+  ].sort((a, b) => a - b);
 }
-export async function searchBible(query: string, version: Language): Promise<Verse[]> {
+export async function searchBible(query: string, selection: string): Promise<Verse[]> {
+  if (isApiBibleVersion(selection))
+    throw new Error(
+      'Search this online edition by reference, such as John 1:1–10. Word search is available in the offline editions.',
+    );
+  const version = getBibleVersion(selection).id;
   return query.trim().length < 2
     ? []
     : bible.verses

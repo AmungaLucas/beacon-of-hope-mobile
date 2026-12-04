@@ -1,7 +1,7 @@
 // Bible versions streamed online through the Beacon of Hope API
 // (/bible/passage, licensed via API.BIBLE). The open-source offline bibles
-// (KJV English, Biblica Neno Swahili) ship in the app bundle under the ids
-// 'en' and 'sw' — see assets/private-bible and scripts/import-bibles.mjs.
+// (WEB, KJV and Biblica Neno Swahili) use distinct edition IDs in
+// assets/bibles/offline.json. en/sw remain language selectors for older callers.
 // 'msg' stays listed but the API answers 503 until The Message is provisioned
 // for the server's API.BIBLE key; the screen shows that error gracefully.
 export const apiBibleVersions = [

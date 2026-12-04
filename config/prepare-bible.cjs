@@ -3,38 +3,36 @@ const path = require('node:path');
 
 function getBiblePaths(projectRoot, paths = path) {
   return {
-    source: paths.join(projectRoot, '.local/bible.json'),
-    destination: paths.join(projectRoot, 'assets/private-bible/bible.json'),
+    legacy: paths.join(projectRoot, '.local/bible.json'),
+    destination: paths.join(projectRoot, 'assets/bibles/offline.json'),
     sample: paths.join(projectRoot, 'shared/src/bible.demo.json'),
   };
 }
 
 function prepareBible(projectRoot, mode = process.env.BHOPE_BIBLE_MODE) {
   const files = getBiblePaths(projectRoot);
-  if (mode === 'sample') return files.sample;
-  if (!fs.existsSync(files.source)) {
-    // No developer-local import: use the committed licensed text when present.
-    // The asset is versioned with this repo, so a build made from a checkout can
-    // never be stale relative to it; only a repo stripped of the asset (or a
-    // scratch fixture) falls back to the development sample.
-    return fs.existsSync(files.destination) ? files.destination : files.sample;
-  }
-  const contents = fs.readFileSync(files.source);
+  const selected = mode === 'sample' ? files.sample : files.destination;
+  if (!fs.existsSync(selected))
+    throw new Error(
+      'The bundled offline Bible pack is missing. Pull assets/bibles/offline.json from GitHub or rebuild it with npm run bible:import.',
+    );
+  const pack = JSON.parse(fs.readFileSync(selected, 'utf8'));
   if (
-    fs.existsSync(files.destination) &&
-    !fs.lstatSync(files.destination).isSymbolicLink() &&
-    fs.readFileSync(files.destination).equals(contents)
+    pack.sample !== (mode === 'sample') ||
+    typeof pack.fingerprint !== 'string' ||
+    !pack.fingerprint ||
+    !Array.isArray(pack.versions) ||
+    !pack.versions.length ||
+    !Array.isArray(pack.verses) ||
+    !pack.verses.length
   )
-    return files.destination;
-  fs.mkdirSync(path.dirname(files.destination), { recursive: true });
-  const temporary = `${files.destination}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(temporary, contents, { mode: 0o600 });
-    fs.renameSync(temporary, files.destination);
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
-  return files.destination;
+    throw new Error(
+      'The bundled offline Bible pack is invalid. Restore it from GitHub before starting Expo.',
+    );
+  // Resolve the committed file in projectRoot directly. Old developer-local
+  // NIV/SRUV imports cannot overwrite the open editions. A missing full pack
+  // must never silently ship the development sample.
+  return selected;
 }
 
 module.exports = { getBiblePaths, prepareBible };
