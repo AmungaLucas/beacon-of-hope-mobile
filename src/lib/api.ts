@@ -26,6 +26,10 @@ export interface ThoughtItem {
   updatedAt: string;
   edited: boolean;
   mine: boolean;
+  likes: number;
+  liked: boolean;
+  replyCount?: number;
+  replies?: ThoughtItem[];
 }
 export interface ThoughtThread {
   total: number;
@@ -71,9 +75,13 @@ export async function postThought(input: {
   chapter: number;
   verse: number;
   body: string;
+  parentThoughtId?: string;
   clientUuid?: string;
 }): Promise<ThoughtItem> {
   return api<ThoughtItem>('/bible/thoughts', { method: 'POST', body: JSON.stringify(input) });
+}
+export async function likeThought(id: string): Promise<{ ok: boolean; liked: boolean; likes: number }> {
+  return api<{ ok: boolean; liked: boolean; likes: number }>(`/bible/thoughts/${id}/like`, { method: 'POST' });
 }
 export async function editThought(id: string, body: string): Promise<ThoughtItem> {
   return api<ThoughtItem>(`/bible/thoughts/${id}`, { method: 'PATCH', body: JSON.stringify({ body }) });

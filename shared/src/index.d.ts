@@ -1,7 +1,7 @@
 export type Language = 'en' | 'sw';
 // Edition IDs are separate from interface languages. en/sw remain legacy
 // selectors; appniv/msg are served online by the existing backend.
-export type BibleVersion = Language | 'web' | 'kjv' | 'onen' | 'appniv' | 'msg';
+export type BibleVersion = Language | 'web' | 'kjv' | 'onen' | 'appniv' | 'amp' | 'nlt';
 export interface ApiBibleVersionInfo {
   id: BibleVersion;
   name: string;

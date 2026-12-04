@@ -368,7 +368,7 @@ test('online endings and unprovisioned Message errors never substitute an offlin
   assert.equal((await storage.getPassage({ bookId: 19, chapter: 37 }, 'appniv')).length, 40);
   await assert.rejects(
     storage.getPassage({ bookId: 43, chapter: 1, verseStart: 1 }, 'msg'),
-    /BIBLE_NOT_PROVISIONED/,
+    /TRANSLATION_UNKNOWN|BIBLE_NOT_PROVISIONED|not installed/,
   );
   await assert.rejects(storage.searchBible('grace', 'appniv'), /by reference/);
 });

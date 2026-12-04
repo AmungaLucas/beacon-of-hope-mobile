@@ -167,6 +167,7 @@ import {
   fetchThoughtChapter,
   fetchThoughtSummary,
   fetchThoughtVerse,
+  likeThought as apiLikeThought,
   postThought as apiPostThought,
   reportThought as apiReportThought,
   syncThoughtDrafts,
@@ -184,12 +185,28 @@ function randomUUID(): string {
   return `${out.slice(0, 8)}-${out.slice(8, 12)}-${out.slice(12, 16)}-${out.slice(16, 20)}-${out.slice(20)}`;
 }
 
-export interface ThoughtRecord extends ThoughtItem {
+export interface ThoughtRecord extends Omit<ThoughtItem, 'replies' | 'replyCount'> {
   clientUuid: string;
   offline: boolean;
+  replyCount: number;
+  replies: ThoughtRecord[];
 }
 
 const thoughtRef = (bookId: number, chapter: number, verse: number) => `${bookId}:${chapter}:${verse}`;
+
+/** Normalise a server item (with replies and engagement) into the record
+ *  shape the screen renders; offline drafts carry zeros. */
+function toRecord(item: ThoughtItem): ThoughtRecord {
+  return {
+    ...item,
+    likes: Number(item.likes ?? 0),
+    liked: Boolean(item.liked),
+    replyCount: Number(item.replyCount ?? item.replies?.length ?? 0),
+    replies: (item.replies ?? []).map(toRecord),
+    clientUuid: item.id,
+    offline: false,
+  };
+}
 
 function parseThread(payload: string | null | undefined): ThoughtItem[] {
   if (!payload) return [];
@@ -283,6 +300,10 @@ async function localDraftsFor(ref: string): Promise<ThoughtRecord[]> {
     updatedAt: row.updated_at,
     edited: row.updated_at !== row.created_at,
     mine: true,
+    likes: 0,
+    liked: false,
+    replyCount: 0,
+    replies: [],
     offline: row.status === 'draft',
   }));
 }
@@ -302,12 +323,12 @@ export async function getVerseThoughts(
     'SELECT payload, total, contributors FROM thoughts_cache WHERE ref = ?',
     [ref],
   );
-  let items: ThoughtRecord[] = parseThread(row?.payload).map((item) => ({ ...item, clientUuid: item.id, offline: false }));
+  let items: ThoughtRecord[] = parseThread(row?.payload).map(toRecord);
   let total = row?.total ?? 0;
   let contributors = row?.contributors ?? 0;
   try {
     const fresh = await fetchThoughtVerse(bookId, chapter, verse);
-    items = fresh.items.map((item) => ({ ...item, clientUuid: item.id, offline: false }));
+    items = fresh.items.map(toRecord);
     total = fresh.total;
     contributors = fresh.contributors;
     await (
@@ -325,12 +346,14 @@ export async function getVerseThoughts(
   return { total: total + drafts.filter((draft) => draft.offline).length, contributors, items: merged };
 }
 
-/** Publish now if the network allows; otherwise keep it as a local draft. */
+/** Publish now if the network allows; otherwise keep it as a local draft.
+ *  Replies pass parentThoughtId through so the sync queue can re-attach. */
 export async function publishThought(input: {
   bookId: number;
   chapter: number;
   verse: number;
   body: string;
+  parentThoughtId?: string;
 }): Promise<ThoughtRecord> {
   await initializeStorage();
   const clientUuid = randomUUID();
@@ -343,7 +366,7 @@ export async function publishThought(input: {
       'INSERT OR REPLACE INTO thoughts (client_uuid, server_id, book_id, chapter, verse, body, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [clientUuid, created.id, input.bookId, input.chapter, input.verse, input.body, created.name, 'synced', created.createdAt, created.updatedAt],
     );
-    return { ...created, clientUuid, offline: false };
+    return { ...toRecord(created), clientUuid, offline: false };
   } catch (error) {
     if (error instanceof Error && /sign in|401|AUTH/i.test(`${error.message}`)) throw error;
     await (
@@ -361,6 +384,10 @@ export async function publishThought(input: {
       updatedAt: now,
       edited: false,
       mine: true,
+      likes: 0,
+      liked: false,
+      replyCount: 0,
+      replies: [],
       offline: true,
     };
   }
@@ -406,6 +433,12 @@ export async function removeOwnThought(clientUuid: string): Promise<void> {
 export async function reportVerseThought(id: string): Promise<void> {
   await initializeStorage();
   await apiReportThought(id, '');
+}
+
+/** Like toggle — an online-only action (optimistic updates happen in the UI). */
+export async function toggleVerseThoughtLike(id: string): Promise<{ liked: boolean; likes: number }> {
+  await initializeStorage();
+  return apiLikeThought(id);
 }
 
 /** Replay offline drafts to the server; called when the app comes online. */

@@ -56,7 +56,7 @@ export default function BibleScreen() {
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Verse[]>([]);
-  const [picker, setPicker] = useState<'book' | 'chapter' | 'range' | null>(null);
+  const [picker, setPicker] = useState<'book' | 'chapter' | 'range' | 'version' | null>(null);
   const [bookQuery, setBookQuery] = useState('');
   const [loadedKey, setLoadedKey] = useState('');
   const key = `${version}:${bookId}:${chapter}`;
@@ -308,6 +308,27 @@ export default function BibleScreen() {
         <LanguageSwitch bibleOnly />
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Choose Bible version"
+          onPress={() => setPicker('version')}
+          style={[
+            styles.chip,
+            {
+              flex: 1,
+              minHeight: 43,
+              justifyContent: 'space-between',
+              backgroundColor: colors.paper,
+              borderWidth: 1,
+              borderColor: colors.line,
+            },
+          ]}
+        >
+          <Text numberOfLines={1} style={[styles.chipText, { flexShrink: 1, fontSize: 12 }]}>
+            {versionOptions.find((item) => item.id === version)?.label ?? version}
+          </Text>
+          <Icon name="chevron-down" size={13} />
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Choose Bible book"
@@ -656,6 +677,37 @@ export default function BibleScreen() {
           );
         }}
       />
+      <Sheet
+        visible={picker === 'version'}
+        title={sw ? 'Chagua toleo la Biblia' : 'Choose a Bible version'}
+        onClose={() => setPicker(null)}
+      >
+        {[...bible.versions, ...apiBibleVersions].map((item) => (
+          <Pressable
+            accessibilityRole="button"
+            key={item.id}
+            onPress={() => {
+              chooseVersion(item.id);
+              setPicker(null);
+            }}
+            style={[styles.row, { paddingVertical: 10 }]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Body>{item.name}</Body>
+              <Text style={{ fontFamily: fonts.body, fontSize: 11, color: colors.muted }}>
+                {apiBibleVersions.some((online) => online.id === item.id)
+                  ? sw
+                    ? 'Mtandaoui — huhitaji mtandao'
+                    : 'Online — needs a connection'
+                  : sw
+                    ? 'Nje ya mtandao — ipo kifaa-ni'
+                    : 'Offline — stored on your device'}
+              </Text>
+            </View>
+            {version === item.id ? <Icon name="checkmark" size={16} color={colors.green} /> : null}
+          </Pressable>
+        ))}
+      </Sheet>
       <Sheet
         visible={picker === 'book'}
         title={sw ? 'Chagua kitabu' : 'Choose a book'}
