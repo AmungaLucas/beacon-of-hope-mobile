@@ -7,6 +7,7 @@ const { createRequire } = require('node:module');
 const { DatabaseSync } = require('node:sqlite');
 const ts = require('typescript');
 const { extractReferences } = require('../shared/src/references.js');
+const { chunkOfflineBible, unpackOfflineBible } = require('../config/offline-pack.cjs');
 
 function fixturePack() {
   return {
@@ -67,7 +68,15 @@ function harness(t) {
     },
   };
   function load(pack = fixturePack(), sourceFile = 'storage.ts', apiRequest) {
+    // Each load() call compiles a fresh module set — a "restart". The pack
+    // loads through src/lib/bible-data.ts: expo-asset resolves the bundled
+    // asset and fetch() returns the chunked JSON, so the harness replays that
+    // sequence against the fixture pack.
     const cache = new Map();
+    const assetFetch = async () => ({
+      ok: true,
+      json: async () => chunkOfflineBible(pack),
+    });
     function loadTypescript(filename) {
       if (cache.has(filename)) return cache.get(filename).exports;
       const module = { exports: {} };
@@ -89,7 +98,17 @@ function harness(t) {
                   return connection;
                 },
               };
-            if (name === '@bhope/bible-data') return { __esModule: true, default: pack };
+            if (name === 'expo-asset')
+              return {
+                Asset: {
+                  fromModule: () => ({
+                    downloadAsync: async () => {},
+                    localUri: null,
+                    uri: 'fixture://offline.pack',
+                  }),
+                },
+              };
+            if (name === '@bhope/bible-data') return 1;
             if (name === './api')
               return {
                 api:
@@ -109,6 +128,7 @@ function harness(t) {
           Map,
           Set,
           Error,
+          fetch: assetFetch,
           localStorage: {
             getItem: (key) => localData.get(key) ?? null,
             setItem: (key, value) => localData.set(key, value),
@@ -166,6 +186,7 @@ test('the web reader resolves the same edition IDs and preserves its existing lo
   };
   await storage.toggleBookmark(saved);
   const reopened = load(fixturePack(), 'storage.web.ts');
+  await reopened.initializeStorage();
   assert.equal((await reopened.listBookmarks())[0].text, saved.text);
   assert.equal(
     (await reopened.getPassage({ bookId: 1, chapter: 1, verseStart: 1 }, 'en'))[0].version,
@@ -253,7 +274,9 @@ test('a failed import rolls back without deleting the previously readable Bible 
 
 test('the shipped pack reads from Genesis to Revelation offline, including every book and chapter', async (t) => {
   const { raw, load } = harness(t);
-  const pack = require('../assets/bibles/offline.js');
+  const pack = unpackOfflineBible(
+    JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/bibles/offline.pack'), 'utf8')),
+  );
   const storage = load(pack);
   await storage.initializeStorage();
   for (const language of ['en', 'sw']) {
@@ -408,9 +431,12 @@ test('online endings and unprovisioned Message errors never substitute an offlin
   await assert.rejects(storage.searchBible('grace', 'appniv'), /by reference/);
 });
 
-test('Bible edition restoration keeps the chosen translation and handles removed or legacy editions', (t) => {
+test('Bible edition restoration keeps the chosen translation and handles removed or legacy editions', async (t) => {
   const { load } = harness(t);
   const catalog = load(fixturePack(), 'bible-catalog.ts');
+  // The pack fills the shared bible object asynchronously; flush the load
+  // (bible-catalog re-exports the loader from bible-data).
+  await catalog.loadBibleData();
   assert.equal(catalog.restoreBibleEdition('open-sw', 'en').id, 'open-sw');
   assert.equal(catalog.restoreBibleEdition('appniv', 'en').source, 'api');
   assert.equal(catalog.restoreBibleEdition('removed-edition', 'sw').id, 'open-sw');

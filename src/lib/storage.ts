@@ -1,5 +1,5 @@
 import * as SQLite from 'expo-sqlite';
-import bible from '@bhope/bible-data';
+import { bible, loadBibleData } from './bible-data';
 import type { Note, Reference, Verse } from '@bhope/shared';
 import { getBibleVersion } from './bible-catalog';
 import { books, isApiBibleVersion } from '@bhope/shared';
@@ -30,6 +30,9 @@ let initialization: Promise<void> | undefined;
 const db = () => (database ??= SQLite.openDatabaseAsync('beacon-of-hope.db'));
 export function initializeStorage(): Promise<void> {
   return (initialization ??= (async () => {
+    // Fetch and unpack the offline pack first: importOfflineBible validates it
+    // and the reading screens read `bible` synchronously once ready.
+    const pack = await loadBibleData();
     const connection = await db();
     await connection.execAsync(`PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -39,7 +42,7 @@ export function initializeStorage(): Promise<void> {
       CREATE TABLE IF NOT EXISTS thoughts (client_uuid TEXT PRIMARY KEY, server_id TEXT, book_id INTEGER NOT NULL, chapter INTEGER NOT NULL, verse INTEGER NOT NULL, body TEXT NOT NULL, name TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thoughts_cache (ref TEXT PRIMARY KEY, payload TEXT NOT NULL, total INTEGER, contributors INTEGER, fetched_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thoughts_meta (key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at TEXT NOT NULL);`);
-    await importOfflineBible(connection, bible);
+    await importOfflineBible(connection, pack);
   })().catch((error) => {
     initialization = undefined;
     throw error;

@@ -1,8 +1,8 @@
 # Complete offline Bible packs
 
-The production/default pack is committed at `assets/bibles/offline.json`.
+The production/default pack is committed at `assets/bibles/offline.pack`.
 A plain clone and a normal Expo/EAS build include all three complete open editions.
-Metro resolves `assets/bibles/offline.js` within the mobile project root. The
+Metro resolves `assets/bibles/offline.pack` as a plain asset within the mobile project root; the app fetches and JSON-parses it at runtime. The
 loader assembles the JSON's `verseChunks` into the normal `BibleData.verses`
 array at runtime. Each literal has at most 16,000 verses: a single literal
 containing all 93,303 rows can trigger an out-of-bounds store in older Hermes
@@ -46,7 +46,7 @@ npm run bible:import -- /path/to/extracted-sources
 
 The script checks the pinned text checksums, rejects duplicate/invalid
 references, validates all 66 books and 1,189 chapters for each edition, and
-regenerates `assets/bibles/offline.json` and the explicit development sample.
+regenerates `assets/bibles/offline.pack` and the explicit development sample.
 It hashes all edition metadata and verse content for the import fingerprint.
 Review source/license changes and update the pinned manifest intentionally
 before importing a newer publisher export. No network is used by the build

@@ -6,7 +6,10 @@ const { createHash } = require('node:crypto');
 
 test('all three shipped open editions contain the complete canon and a reproducible fingerprint', async () => {
   const { validateCanon } = await import('../scripts/bible-vpl.mjs');
-  const pack = require('../assets/bibles/offline.js');
+  const { unpackOfflineBible } = require('../config/offline-pack.cjs');
+  const pack = unpackOfflineBible(
+    JSON.parse(fs.readFileSync(path.join(__dirname, '../assets/bibles/offline.pack'), 'utf8')),
+  );
   assert.equal(pack.sample, false);
   assert.equal(pack.schemaVersion, 2);
   assert.deepEqual(

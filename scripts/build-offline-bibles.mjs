@@ -48,7 +48,7 @@ const pack = {
   coverage,
   verses,
 };
-const destination = path.join(projectRoot, 'assets/bibles/offline.json');
+const destination = path.join(projectRoot, 'assets/bibles/offline.pack');
 await mkdir(path.dirname(destination), { recursive: true });
 await writeFile(destination, JSON.stringify(offlinePack.chunkOfflineBible(pack)));
 const sampleVerses = verses.filter(
@@ -77,4 +77,4 @@ for (const version of versions) {
     `${version.abbreviation}: ${stats.books} books, ${stats.chapters} chapters, ${stats.verses} readable verses.`,
   );
 }
-console.log('Bundled complete offline library: assets/bibles/offline.json');
+console.log('Bundled complete offline library: assets/bibles/offline.pack');

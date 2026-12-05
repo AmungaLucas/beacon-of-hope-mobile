@@ -4,6 +4,10 @@ const config = getDefaultConfig(__dirname);
 // The journey also uses SQLite on web. Keep its bundled WASM resolvable and
 // enable the browser isolation required by SharedArrayBuffer.
 if (!config.resolver.assetExts.includes('wasm')) config.resolver.assetExts.push('wasm');
+// The offline Bible pack ships as a plain asset (fetched and JSON.parse'd at
+// runtime) so Metro never compiles it into an object literal — Hermes cannot
+// handle very large literals and silently drops verses.
+if (!config.resolver.assetExts.includes('pack')) config.resolver.assetExts.push('pack');
 const enhanceMiddleware = config.server.enhanceMiddleware;
 config.server.enhanceMiddleware = (middleware, server) => {
   const handler = enhanceMiddleware ? enhanceMiddleware(middleware, server) : middleware;

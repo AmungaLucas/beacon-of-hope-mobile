@@ -1,4 +1,4 @@
-import bible from '@bhope/bible-data';
+import { bible, loadBibleData } from './bible-data';
 import type { Note, Reference, Verse } from '@bhope/shared';
 import { getBibleVersion } from './bible-catalog';
 import { books, isApiBibleVersion } from '@bhope/shared';
@@ -16,6 +16,9 @@ const load = <T>(name: string, fallback: T): T => {
 const store = (name: string, value: unknown) =>
   localStorage.setItem(key(name), JSON.stringify(value));
 export async function initializeStorage() {
+  // Browsers compile large literals fine, but keep one shared loader for the
+  // pack so native and web behave identically.
+  await loadBibleData();
   const probe = key('probe');
   localStorage.setItem(probe, 'ok');
   localStorage.removeItem(probe);

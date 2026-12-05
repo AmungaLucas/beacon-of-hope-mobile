@@ -33,7 +33,7 @@ function load(platform, sample = false) {
         return {
           prepareBible(directory) {
             assert.equal(directory, projectRoot);
-            return sample ? files.sample : files.runtime;
+            return sample ? files.sample : files.destination;
           },
         };
       throw Error(`Unexpected module: ${name}`);
@@ -44,13 +44,13 @@ function load(platform, sample = false) {
 for (const platform of ['win32', 'linux']) {
   test(`${platform}: the full Bible resolves normally inside the mobile project`, () => {
     const { config, files, paths } = load(platform);
-    const relative = paths.relative(config.projectRoot, files.runtime);
+    const relative = paths.relative(config.projectRoot, files.destination);
     assert.equal(relative.startsWith('..'), false);
     assert.equal(paths.isAbsolute(relative), false);
     const resolution = config.resolver.resolveRequest(
       {
         resolveRequest(context, filename, target) {
-          assert.equal(filename, files.runtime);
+          assert.equal(filename, files.destination);
           assert.equal(target, 'android');
           return { type: 'sourceFile', filePath: filename };
         },
@@ -58,7 +58,7 @@ for (const platform of ['win32', 'linux']) {
       '@bhope/bible-data',
       'android',
     );
-    assert.equal(resolution.filePath, files.runtime);
+    assert.equal(resolution.filePath, files.destination);
     assert.notEqual(resolution.filePath, files.legacy);
   });
   test(`${platform}: Expo's watch folders and block-list flags remain unchanged`, () => {
@@ -110,14 +110,13 @@ function fixture(t) {
       file,
       JSON.stringify(file === files.destination ? chunkOfflineBible(pack) : pack),
     );
-    if (file === files.destination) fs.writeFileSync(files.runtime, 'module.exports = {};');
   }
   return { project, files, write };
 }
 test('fresh clones use the committed offline pack without a developer-local import', (t) => {
   const { project, files, write } = fixture(t);
   write(files.destination);
-  assert.equal(prepareBible(project), files.runtime);
+  assert.equal(prepareBible(project), files.destination);
   assert.equal(fs.existsSync(files.legacy), false);
 });
 test('a legacy local NIV/SRUV import cannot replace the bundled open editions', (t) => {
@@ -127,7 +126,7 @@ test('a legacy local NIV/SRUV import cannot replace the bundled open editions', 
   const original = fs.readFileSync(files.destination, 'utf8');
   const old = new Date('2020-01-01T00:00:00Z');
   fs.utimesSync(files.destination, old, old);
-  assert.equal(prepareBible(project), files.runtime);
+  assert.equal(prepareBible(project), files.destination);
   assert.equal(fs.readFileSync(files.destination, 'utf8'), original);
   assert.equal(fs.statSync(files.destination).mtimeMs, old.getTime());
 });
@@ -141,13 +140,6 @@ test('a sample cannot masquerade as a full offline Bible', (t) => {
   const { project, files, write } = fixture(t);
   write(files.destination, { sample: true });
   assert.throws(() => prepareBible(project), /offline Bible pack is invalid/);
-});
-
-test('a missing runtime loader fails before bundling the raw JSON', (t) => {
-  const { project, files, write } = fixture(t);
-  write(files.destination);
-  fs.unlinkSync(files.runtime);
-  assert.throws(() => prepareBible(project), /offline Bible loader is missing/);
 });
 
 test('an old monolithic pack cannot bypass the Hermes-safe loader', (t) => {

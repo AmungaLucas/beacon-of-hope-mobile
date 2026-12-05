@@ -1,5 +1,8 @@
-import bible from '@bhope/bible-data';
+import { bible } from './bible-data';
 import { apiBibleVersions, type OfflineBibleVersion, type Language } from '@bhope/shared';
+
+// Re-exported so callers (and tests) can flush the asynchronous pack load.
+export { loadBibleData } from './bible-data';
 
 export function getBibleLanguage(version: string): Language {
   if (version === 'en' || version === 'sw') return version;

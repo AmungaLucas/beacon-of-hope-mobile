@@ -18,7 +18,7 @@ The app opens in Expo Go without running the API: daily devotionals, Bible readi
 ## Offline Bible library
 
 A fresh clone includes the full **World English Bible (WEB)**, **King James Version
-(KJV)** and **Biblica® Open Kiswahili (Neno / ONEN)** in `assets/bibles/offline.json`, loaded through `assets/bibles/offline.js`. Each contains
+(KJV)** and **Biblica® Open Kiswahili (Neno / ONEN)** in `assets/bibles/offline.pack`, fetched and parsed at runtime (never a module literal — see docs/BIBLE-IMPORT.md). Each contains
 66 books and 1,189 chapters. No XML imports, account, API key or first-time
 network download are needed to read them. The small development sample is
 used only when `BHOPE_BIBLE_MODE=sample` is explicitly selected.

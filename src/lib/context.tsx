@@ -59,7 +59,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   const [language, updateLanguage] = useState<Language>('en');
   const [bibleLanguage, updateBibleLanguage] = useState<Language>('en');
-  const [bibleVersion, updateBibleVersion] = useState(() => getBibleVersion('en').id);
+  // The pack loads asynchronously during boot; 'web' (a bundled edition) is a
+  // safe placeholder until restoreBibleEdition applies the saved choice.
+  const [bibleVersion, updateBibleVersion] = useState('web');
   const [theme, updateTheme] = useState<ThemeId>('evergreen');
   const [fontSize, updateSize] = useState(20);
   const [ready, setReady] = useState(false);
@@ -128,10 +130,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           /* keep cached reading available offline */
         }
     })().catch((failure) => {
-      if (active)
-        setError(
-          failure instanceof Error ? failure.message : 'Your offline library could not be opened.',
-        );
+      if (!active) return;
+      const raw = failure instanceof Error ? failure.message : String(failure ?? '');
+      console.error('opening the offline library failed:', failure);
+      // Raw engine errors (e.g. "Cannot read property 'version' of undefined")
+      // must never reach the screen: they are internal, untranslated and
+      // actionable only to developers. Show something the reader can act on.
+      setError(
+        /cannot read propert|is not a function|of undefined|of null/i.test(raw)
+          ? 'Something went wrong while opening your offline library. Try again — if it keeps happening, update the app and reopen it.'
+          : raw || 'Your offline library could not be opened.',
+      );
     });
     return () => {
       active = false;

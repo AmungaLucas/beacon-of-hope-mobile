@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   MAX_VERSES_PER_CHUNK,
   chunkOfflineBible,
@@ -7,8 +9,12 @@ const {
 } = require('../config/offline-pack.cjs');
 
 test('the shipped library has no oversized literals and retains every verse across the Hermes boundary', () => {
-  const raw = require('../assets/bibles/offline.json');
-  const pack = require('../assets/bibles/offline.js');
+  // The pack ships as a plain .pack asset; the app fetches and unpacks it at
+  // runtime, so exercising unpackOfflineBible here mirrors the real load path.
+  const raw = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '../assets/bibles/offline.pack'), 'utf8'),
+  );
+  const pack = unpackOfflineBible(raw);
   assert.equal(raw.verses, undefined);
   assert.equal(raw.verseCount, 93_303);
   assert.equal(pack.verses.length, raw.verseCount);
