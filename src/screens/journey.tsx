@@ -25,7 +25,8 @@ import {
   JOURNEY_MOODS,
   addCalendarDays,
   localDay,
-  moodColorToken,
+  MOOD_TONE_COLORS,
+  moodTone,
   streakCopy,
   weekSquares,
   type MoodDay,
@@ -440,7 +441,7 @@ export default function Journey() {
                       style={[
                         local.weekSquare,
                         {
-                          backgroundColor: cell.mood ? colors[moodColorToken(cell.mood)] : colors.soft,
+                          backgroundColor: cell.mood ? MOOD_TONE_COLORS[moodTone(cell.mood)] : colors.soft,
                           borderWidth: cell.mood ? 0 : 1,
                           borderColor: colors.line,
                         },
@@ -477,7 +478,7 @@ export default function Journey() {
                       style={[
                         local.weekSquare,
                         {
-                          backgroundColor: cell.mood ? colors[moodColorToken(cell.mood)] : colors.soft,
+                          backgroundColor: cell.mood ? MOOD_TONE_COLORS[moodTone(cell.mood)] : colors.soft,
                           borderWidth: cell.mood ? 0 : 1,
                           borderColor: colors.line,
                         },

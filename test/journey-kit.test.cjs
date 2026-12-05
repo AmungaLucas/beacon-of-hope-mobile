@@ -157,6 +157,10 @@ const {
   moodCalendar,
   weekSquares,
   weeklyInsight,
+  moodTone,
+  MOOD_TONE_COLORS,
+  MOOD_ENCOURAGEMENT,
+  weekStrip,
 } = require('../src/lib/journey-kit.ts');
 
 const day = (n) => `2026-12-${String(n).padStart(2, '0')}`;
@@ -358,4 +362,54 @@ test('weeklyInsight: silent until a real pattern, then one honest line', () => {
   // A heavy-only history says nothing about calm days.
   const heavy = entries.map((entry) => ({ ...entry, mood: 'anxious' }));
   assert.equal(weeklyInsight(heavy, 'en'), 'You check in most evenings.');
+});
+
+/* ====== the V3 sanctuary: tones, encouragements, the weekly strip ====== */
+
+test('moodTone maps the eight moods onto three tones', () => {
+  assert.equal(moodTone('grateful'), 'warm');
+  assert.equal(moodTone('joyful'), 'warm');
+  assert.equal(moodTone('peaceful'), 'calm');
+  assert.equal(moodTone('hopeful'), 'calm');
+  for (const quiet of ['weary', 'anxious', 'discouraged', 'numb'])
+    assert.equal(moodTone(quiet), 'heavy');
+  // Unknown ids stay quiet — never invented into warmth.
+  assert.equal(moodTone('anything-else'), 'heavy');
+});
+
+test('every tone has a light fill so the calendar never shouts', () => {
+  assert.deepEqual(Object.keys(MOOD_TONE_COLORS).sort(), ['calm', 'heavy', 'warm']);
+  for (const fill of Object.values(MOOD_TONE_COLORS)) assert.match(fill, /^#[0-9A-F]{6}$/i);
+});
+
+test('every mood has an encouragement: a sentence, a Swahili line, a real reference', () => {
+  for (const mood of JOURNEY_MOODS) {
+    const found = MOOD_ENCOURAGEMENT[mood.id];
+    assert.ok(found, `${mood.id} has an encouragement`);
+    assert.match(found.line.en, /[.?]$/, 'the English line ends like speech');
+    assert.ok(found.line.sw.trim().length > 10, `${mood.id} has a Swahili line`);
+    assert.ok(Number.isInteger(found.ref.bookId) && found.ref.bookId > 0);
+    assert.ok(found.ref.chapter > 0 && found.ref.verseStart > 0);
+  }
+  // The numb encouragement is the one the prototype carried: Psalm 34:18.
+  assert.equal(MOOD_ENCOURAGEMENT.numb.ref.bookId, 19);
+  assert.equal(MOOD_ENCOURAGEMENT.numb.ref.chapter, 34);
+  assert.equal(MOOD_ENCOURAGEMENT.numb.ref.verseStart, 18);
+});
+
+test('weekStrip returns the Monday-first week holding asOf, with today and future flagged', () => {
+  // 2026-12-05 is a Saturday; its week runs Mon 2026-11-30 → Sun 2026-12-06.
+  const entries = [{ day: day(4), mood: 'grateful', updatedAt: '2026-12-04T20:00:00Z' }];
+  const week = weekStrip(entries, ['2026-12-01'], day(5));
+  assert.equal(week.length, 7);
+  assert.equal(week[0].day, '2026-11-30');
+  assert.equal(week[6].day, '2026-12-06');
+  assert.equal(week[4].day, day(4));
+  assert.equal(week[4].mood, 'grateful', 'Friday carries its mood');
+  assert.equal(week[1].day, '2026-12-01');
+  assert.equal(week[1].grace, true, 'Tuesday kept by grace');
+  assert.equal(week[6].future, true, 'Sunday has not happened yet');
+  const today = week.filter((cell) => cell.isToday);
+  assert.equal(today.length, 1);
+  assert.equal(today[0].day, day(5));
 });

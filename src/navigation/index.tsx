@@ -15,7 +15,6 @@ import { useApp } from '../lib/context';
 import { fonts, Icon, IconButton, useUi, type IconName } from '../components/ui';
 import {
   navigationRef,
-  openDrawer,
   openMore,
   openNote,
   type DrawerRoutes,
@@ -40,35 +39,6 @@ import { About, SavedVerses } from '../screens/library';
 const Stack = createNativeStackNavigator<RootRoutes>();
 const Tabs = createBottomTabNavigator<TabRoutes>();
 const Drawer = createDrawerNavigator<DrawerRoutes>();
-function HomeHeader() {
-  const { colors } = useUi();
-  const insets = useSafeAreaInsets();
-  return (
-    <View
-      style={{
-        paddingTop: insets.top,
-        backgroundColor: colors.background,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.line,
-      }}
-    >
-      <View
-        style={{
-          height: 54,
-          paddingHorizontal: 20,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
-        <IconButton name="menu-outline" label="Open More menu" onPress={openDrawer} />
-        <Text style={{ fontFamily: fonts.serif, fontSize: 20, color: colors.ink }}>
-          beacon of hope<Text style={{ color: colors.gold }}>.</Text>
-        </Text>
-      </View>
-    </View>
-  );
-}
 function MainTabs() {
   const { language } = useApp();
   const { colors } = useUi();
@@ -111,7 +81,7 @@ function MainTabs() {
         tabBarIcon: ({ color }) => <Icon name={icons[route.name]} color={color} size={22} />,
       })}
     >
-      <Tabs.Screen name="Today" component={Today} options={{ header: () => <HomeHeader /> }} />
+      <Tabs.Screen name="Today" component={Today} options={{ headerShown: false }} />
       <Tabs.Screen name="Bible" component={Bible} options={{ headerShown: false }} />
       <Tabs.Screen
         name="Notebook"

@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { fonts, useUi } from './ui';
-import { moodColorToken, moodLabel, type CalendarMonth } from '../lib/journey-kit';
+import { MOOD_TONE_COLORS, moodLabel, moodTone, type CalendarMonth } from '../lib/journey-kit';
 
 // 2024-01-01 is a Monday — the anchor for the Monday-first weekday row.
 const WEEKDAY_ANCHOR = Date.UTC(2024, 0, 1);
@@ -91,7 +91,7 @@ export function MoodCalendar({
                             styles.square,
                             {
                               backgroundColor: item.mood
-                                ? colors[moodColorToken(item.mood)]
+                                ? MOOD_TONE_COLORS[moodTone(item.mood)]
                                 : colors.soft,
                               opacity: item.future || item.outside ? 0.35 : 1,
                             },

@@ -35,6 +35,92 @@ export const JOURNEY_MOODS: JourneyMood[] = [
   { id: 'numb', en: 'Numb', sw: 'Hisi tupu', icon: 'moon-outline' },
 ];
 
+export type MoodTone = 'warm' | 'calm' | 'heavy';
+
+/** The heart's three tones: warm ones glow gold, calm ones rest green, heavy
+ *  ones sit quiet. Presentation only — never a diagnosis. */
+export function moodTone(mood: string): MoodTone {
+  if (mood === 'grateful' || mood === 'joyful') return 'warm';
+  if (mood === 'peaceful' || mood === 'hopeful') return 'calm';
+  return 'heavy';
+}
+
+/** Light tone fills for the week strip and month calendar (V3 sanctuary
+ *  identity): quiet surfaces that carry an icon or a number without shouting. */
+export const MOOD_TONE_COLORS: Record<MoodTone, string> = {
+  warm: '#EAD4A6',
+  calm: '#D5E7D8',
+  heavy: '#DCE3DF',
+};
+
+export interface MoodEncouragement {
+  line: { en: string; sw: string };
+  /** Scripture the encouragement leans on (localized book names come from
+   *  formatReference; each ref also appears in that mood's verse pool). */
+  ref: { bookId: number; chapter: number; verseStart: number };
+}
+
+/** One warm, Scripture-rooted sentence per mood — shown right after the
+ *  check-in. Never advice, never judgment; a thought to sit with. */
+export const MOOD_ENCOURAGEMENT: Record<string, MoodEncouragement> = {
+  grateful: {
+    line: {
+      en: 'Gratitude opens the heart. Name one small thing you are thankful for tonight.',
+      sw: 'Shukrani huifungua moyo. Taja jambo moja dogo unaloshukuru leo.',
+    },
+    ref: { bookId: 52, chapter: 5, verseStart: 18 },
+  },
+  joyful: {
+    line: {
+      en: 'Let this joy spill over. Is there someone you can share it with?',
+      sw: 'Iache furaha hii itaneemeka. Kuna mtu unayemweza kushirikisha?',
+    },
+    ref: { bookId: 19, chapter: 16, verseStart: 11 },
+  },
+  peaceful: {
+    line: {
+      en: 'Rest here for a moment. You are held, even in the quiet.',
+      sw: 'Pumzika hapa kwa muda. Unashikiliwa, hata katika utulivu.',
+    },
+    ref: { bookId: 43, chapter: 14, verseStart: 27 },
+  },
+  hopeful: {
+    line: {
+      en: 'Hope grows quietly. Keep walking, one small step at a time.',
+      sw: 'Tumaini linakua kimya. Endelea kutembea, hatua moja ndogo kwa wakati.',
+    },
+    ref: { bookId: 45, chapter: 15, verseStart: 13 },
+  },
+  weary: {
+    line: {
+      en: 'Come as you are. Rest is being offered to you tonight.',
+      sw: 'Njoo ukiileavyo moyo wako. Pumziko linakujilia leo.',
+    },
+    ref: { bookId: 40, chapter: 11, verseStart: 28 },
+  },
+  anxious: {
+    line: {
+      en: 'Bring it all to God, one worry at a time. You do not carry it alone.',
+      sw: 'Mpeleka Mungu yote, wasiwasi mmoja kwa mmoja. Haubebi peke yako.',
+    },
+    ref: { bookId: 50, chapter: 4, verseStart: 6 },
+  },
+  discouraged: {
+    line: {
+      en: 'You are seen, even when the way forward is hard to see.',
+      sw: 'Umeonekana, hata njia mbele inapokuwa ngumu kuiona.',
+    },
+    ref: { bookId: 19, chapter: 42, verseStart: 11 },
+  },
+  numb: {
+    line: {
+      en: 'Feeling very little is still something God sees. You do not have to force anything.',
+      sw: 'Kuhisi kidogo sana ni kitu Mungu anaona. Hulazimiki kufanya chochote.',
+    },
+    ref: { bookId: 19, chapter: 34, verseStart: 18 },
+  },
+};
+
 /** Today's calendar date in the DEVICE timezone, YYYY-MM-DD (en-CA gives ISO order). */
 export function localDay(date: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -363,6 +449,39 @@ export function weekSquares(entries: MoodDay[], graceDays: string[], asOf: strin
       grace: graceSet.has(day),
       outside: false,
       future: false,
+    });
+  }
+  return days;
+}
+
+export interface WeekStripCell {
+  day: string;
+  mood: string | null;
+  grace: boolean;
+  isToday: boolean;
+  future: boolean;
+}
+
+/** The home screen's "Your heart this week": the Monday-first calendar week
+ *  holding `asOf` (EAT convention, same as the month grid) — past days carry
+ *  their mood, today is outlined, the rest of the week stays quiet. */
+export function weekStrip(entries: MoodDay[], graceDays: string[], asOf: string): WeekStripCell[] {
+  if (!DAY_RE.test(asOf)) throw new Error(`invalid day: ${asOf}`);
+  const byDay = new Map<string, string>();
+  for (const entry of mergeMoodDays([entries]))
+    if (byDay.get(entry.day) === undefined) byDay.set(entry.day, entry.mood);
+  const graceSet = new Set(graceDays);
+  const anchor = new Date(dayMs(asOf));
+  const mondayOffset = -(anchor.getUTCDay() + 6) % 7; // 0 = Sunday → Monday start
+  const days: WeekStripCell[] = [];
+  for (let offset = mondayOffset; offset < mondayOffset + 7; offset += 1) {
+    const day = addCalendarDays(asOf, offset);
+    days.push({
+      day,
+      mood: byDay.get(day) ?? null,
+      grace: graceSet.has(day),
+      isToday: day === asOf,
+      future: day > asOf,
     });
   }
   return days;
