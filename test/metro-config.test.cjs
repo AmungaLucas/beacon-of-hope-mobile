@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { DatabaseSync } = require('node:sqlite');
-const { getBiblePaths, prepareBible } = require('../config/prepare-bible.cjs');
+const { getBiblePaths, prepareBible, validateDatabaseHeader } = require('../config/prepare-bible.cjs');
 const { chunkOfflineBible } = require('../config/offline-pack.cjs');
 const source = fs.readFileSync(path.join(__dirname, '../metro.config.js'), 'utf8');
 
@@ -246,4 +246,15 @@ test('invalid metadata fails the build before anything resolves', (t) => {
   fs.mkdirSync(path.dirname(files.meta), { recursive: true });
   fs.writeFileSync(files.meta, JSON.stringify({ fingerprint: '' }));
   assert.throws(() => prepareBible(project), /Bible metadata .* is invalid/);
+});
+test('the header fallback accepts a real database and rejects a corrupted one', (t) => {
+  const { project, files, meta, writeMeta, writeDatabase } = fixture(t);
+  writeDatabase();
+  // The header-only path used on Node without node:sqlite accepts the shipped
+  // file and rejects anything that is not a SQLite database.
+  validateDatabaseHeader(files.database);
+  fs.writeFileSync(files.database, Buffer.from('definitely not a sqlite file', 'utf8'));
+  assert.throws(() => validateDatabaseHeader(files.database), /not a valid SQLite file/);
+  writeMeta();
+  assert.throws(() => prepareBible(project), /not a valid SQLite file/);
 });

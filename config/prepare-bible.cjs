@@ -8,8 +8,17 @@
 // missing or damaged payload can never ship silently.
 const fs = require('node:fs');
 const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
 const { unpackOfflineBible } = require('./offline-pack.cjs');
+
+// node:sqlite needs Node >= 23.4 (stable in 24). Without it, fall back to a
+// header-only check so Metro can still boot; the full row-count verification
+// then happens at runtime on first open (src/lib/bible-store.ts).
+let DatabaseSync;
+try {
+  ({ DatabaseSync } = require('node:sqlite'));
+} catch {
+  DatabaseSync = undefined;
+}
 
 function getBiblePaths(projectRoot, paths = path) {
   return {
@@ -40,23 +49,44 @@ function validateMeta(meta) {
     );
 }
 
+function validateDatabaseHeader(databasePath) {
+  // The SQLite file magic: every well-formed database starts with this string.
+  const header = fs.readFileSync(databasePath).subarray(0, 16).toString('latin1');
+  if (!header.startsWith('SQLite format 3'))
+    throw new Error(
+      'The bundled offline Bible database is not a valid SQLite file. Restore assets/bibles/bible.db from GitHub or rebuild it with npm run bible:db.',
+    );
+}
+
 function validateDatabase(databasePath, meta) {
   if (!fs.existsSync(databasePath))
     throw new Error(
       'The bundled offline Bible database is missing. Restore assets/bibles/bible.db from GitHub or rebuild it with npm run bible:db.',
     );
-  const db = new DatabaseSync(databasePath, { readOnly: true });
-  try {
-    const rows = db.prepare('SELECT version, COUNT(*) AS total FROM verses GROUP BY version').all();
-    const counts = new Map(rows.map((row) => [row.version, row.total]));
-    for (const version of meta.versions)
-      if (counts.get(version.id) !== meta.counts[version.id])
-        throw new Error(
-          `The bundled offline Bible database does not match its metadata (${version.id}: ${counts.get(version.id)} rows, expected ${meta.counts[version.id]}). Rebuild it with npm run bible:db.`,
-        );
-  } finally {
-    db.close();
+  if (!DatabaseSync) {
+    validateDatabaseHeader(databasePath);
+    return;
   }
+  let rows;
+  let db;
+  try {
+    // node:sqlite opens lazily, so a non-SQLite file can surface its error at
+    // the first statement rather than the constructor — cover both.
+    db = new DatabaseSync(databasePath, { readOnly: true });
+    rows = db.prepare('SELECT version, COUNT(*) AS total FROM verses GROUP BY version').all();
+  } catch {
+    throw new Error(
+      'The bundled offline Bible database is not a valid SQLite file. Restore assets/bibles/bible.db from GitHub or rebuild it with npm run bible:db.',
+    );
+  } finally {
+    db?.close();
+  }
+  const counts = new Map(rows.map((row) => [row.version, row.total]));
+  for (const version of meta.versions)
+    if (counts.get(version.id) !== meta.counts[version.id])
+      throw new Error(
+        `The bundled offline Bible database does not match its metadata (${version.id}: ${counts.get(version.id)} rows, expected ${meta.counts[version.id]}). Rebuild it with npm run bible:db.`,
+      );
 }
 
 function validatePack(packPath, mode) {
@@ -97,4 +127,4 @@ function prepareBible(projectRoot, mode = process.env.BHOPE_BIBLE_MODE) {
   };
 }
 
-module.exports = { getBiblePaths, prepareBible };
+module.exports = { getBiblePaths, prepareBible, validateDatabaseHeader };
