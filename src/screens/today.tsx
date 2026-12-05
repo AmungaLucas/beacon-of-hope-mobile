@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { navigate, openTab } from '../navigation/actions';
@@ -12,6 +12,7 @@ import {
   fetchJourneyStatus,
   fetchMoodHistory,
   flushOutbox,
+  getJourneyProgress,
   getMoodEntry,
   isJourneyCompleted,
   listMoodDays,
@@ -24,14 +25,14 @@ import {
   calendarDaysBetween,
   localDay,
   mergeMoodDays,
-  moodColorToken,
-  moodPattern,
-  moodPatternCopy,
+  moodCalendar,
   streakCopy,
+  weeklyInsight,
   type MoodDay,
 } from '../lib/journey-kit';
 import { pickVerseOfDay, type VerseOfDay } from '../lib/verse-of-the-day';
-import { Body, fonts, Icon, Label, Screen, Title, useUi, type IconName } from '../components/ui';
+import { MoodCalendar } from '../components/mood-calendar';
+import { Body, fonts, Icon, Input, Label, Screen, Title, useUi, type IconName } from '../components/ui';
 export default function Today() {
   const { colors, styles } = useUi();
   const local = makeLocal(colors);
@@ -39,9 +40,13 @@ export default function Today() {
   const sw = language === 'sw';
   const [journeyDone, setJourneyDone] = useState(false);
   const [moodToday, setMoodToday] = useState<MoodEntry | null>(null);
+  const [moodNote, setMoodNote] = useState('');
+  const [noteSaved, setNoteSaved] = useState(false);
   const [moodDays, setMoodDays] = useState<MoodDay[]>([]);
   const [status, setStatus] = useState<JourneyStatus | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [backfilling, setBackfilling] = useState(false);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useLiveRefresh(
     useCallback(
       async (signal) => {
@@ -54,10 +59,12 @@ export default function Today() {
           if (!signal.aborted) setJourneyDone(done);
           const moodEntry = await getMoodEntry();
           if (!signal.aborted && moodEntry) setMoodToday(moodEntry);
-          // Pattern history: device first, the account fills days other devices made.
+          const step = await getJourneyProgress();
+          if (!signal.aborted) setProgress(step);
+          // Calendar history: device first, the account fills days other devices made.
           const [localHistory, accountHistory] = await Promise.all([
             listMoodDays(90),
-            fetchMoodHistory(30),
+            fetchMoodHistory(90),
           ]);
           if (!signal.aborted) setMoodDays(mergeMoodDays([localHistory, accountHistory]));
           if (user) {
@@ -78,6 +85,28 @@ export default function Today() {
   const [verseRef, setVerseRef] = useState<VerseOfDay | null>(null);
   const devotional = devotionals[0];
   const text = devotionalText(devotional, language);
+  // The check-in note lives on the Today card now; Journey reads it prefilled.
+  useEffect(() => {
+    setMoodNote(moodToday?.note ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moodToday?.day]);
+  useEffect(
+    () => () => {
+      if (noteTimer.current) clearTimeout(noteTimer.current);
+    },
+    [],
+  );
+  const handleNoteChange = (value: string) => {
+    setMoodNote(value);
+    setNoteSaved(false);
+    if (!moodToday) return;
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => {
+      void saveMoodEntry(moodToday.mood, value)
+        .then(() => setNoteSaved(true))
+        .catch(() => undefined);
+    }, 700);
+  };
   useEffect(() => {
     let active = true;
     const ref = pickVerseOfDay(moodToday?.mood ?? null);
@@ -104,8 +133,9 @@ export default function Today() {
   const streak = status?.streak ?? null;
   const completedToday = journeyDone || Boolean(status?.completed);
   const cardCopy = user && streak ? streakCopy(streak, completedToday, language) : null;
-  const pattern = moodPattern(moodDays, localDay(), 30);
-  const patternCopy = moodPatternCopy(pattern, language);
+  const graceDays = status?.streak?.gracedDates ?? [];
+  const calendarMonths = moodCalendar(moodDays, graceDays, todayDay, 3, language);
+  const insight = weeklyInsight(moodDays, language);
   const backfillEligible =
     Boolean(user) &&
     !completedToday &&
@@ -157,14 +187,7 @@ export default function Today() {
       <View style={[styles.card, { backgroundColor: colors.soft, gap: 16 }]}>
         <View style={styles.row}>
           <Icon name="trail-sign-outline" size={22} color={colors.green} />
-          {user && streak && streak.currentStreak > 0 ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Icon name="flame-outline" size={15} color={colors.gold} />
-              <Text style={local.streakCount}>
-                {sw ? `Siku ${streak.currentStreak}` : `${streak.currentStreak}-day streak`}
-              </Text>
-            </View>
-          ) : null}
+          <Label>{sw ? 'SAFARI YA KILA SIKU' : 'DAILY JOURNEY'}</Label>
         </View>
         <View style={{ gap: 6 }}>
           <Text style={local.journeyTitle}>
@@ -221,7 +244,11 @@ export default function Today() {
           style={local.journeyButton}
         >
           <Text style={local.journeyButtonText}>
-            {completedToday ? (sw ? 'Rudia hatua za leo' : 'Revisit today’s steps') : sw ? 'Anza' : 'Begin'}
+            {completedToday
+              ? (sw ? 'Rudia hatua za leo' : 'Revisit today’s steps')
+              : progress && progress > 0
+                ? (sw ? `Endelea · ${progress} kati ya 7` : `Continue · ${progress} of 7`)
+                : (sw ? 'Anza safari ya leo' : 'Begin today’s journey')}
           </Text>
           <Icon name="arrow-forward" size={18} color={colors.ink} />
         </Pressable>
@@ -241,10 +268,10 @@ export default function Today() {
                   setMoodToday({
                     day: localDay(),
                     mood: item.id,
-                    note: moodToday?.note ?? '',
+                    note: moodNote,
                     updatedAt: new Date().toISOString(),
                   });
-                  void saveMoodEntry(item.id, moodToday?.note ?? '').catch(() => undefined);
+                  void saveMoodEntry(item.id, moodNote).catch(() => undefined);
                 }}
                 style={[local.moodChip, active && { borderColor: colors.green, backgroundColor: colors.soft }]}
               >
@@ -261,25 +288,57 @@ export default function Today() {
             {sw ? 'Imehifadhiwa. Unaweza kubadilisha wakati wowote.' : 'Saved. You can update it any time.'}
           </Body>
         ) : null}
+        <View style={{ gap: 8 }}>
+          <Label>{sw ? 'CHAGUO LA HIYARI (SI LA LAZIMA)' : 'OPTIONAL NOTE'}</Label>
+          <Input
+            multiline
+            value={moodNote}
+            maxLength={280}
+            onChangeText={handleNoteChange}
+            placeholder={sw ? 'Maneno machache ya moyo…' : 'A few words for your heart…'}
+          />
+          {noteSaved ? (
+            <Text style={{ fontFamily: fonts.body, fontSize: 11, color: colors.muted }}>
+              {sw ? '✓ Imehifadhiwa' : '✓ Saved'}
+            </Text>
+          ) : null}
+        </View>
         <View
           accessible
-          accessibilityLabel={`${patternCopy.headline}, ${patternCopy.detail}`}
-          style={{ gap: 8 }}
+          accessibilityLabel={`${sw ? 'Moyo wako kwa muda' : 'Your heart over time'}${insight ? `, ${insight}` : ''}`}
+          style={{ gap: 10 }}
         >
-          <Label>{patternCopy.headline}</Label>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-            {pattern.cells.map((cell) => (
-              <View
-                key={cell.day}
-                testID={`mood-dot-${cell.day}`}
-                style={[
-                  local.patternDot,
-                  { backgroundColor: cell.mood ? colors[moodColorToken(cell.mood)] : colors.soft },
-                ]}
-              />
+          <Label>{sw ? 'MOYO WAKO KWA MUDA' : 'YOUR HEART OVER TIME'}</Label>
+          <MoodCalendar months={calendarMonths} language={language} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+            {(
+              [
+                [colors.gold, sw ? 'Shukrani · Furaha' : 'Grateful · Joyful'],
+                [colors.green, sw ? 'Amani · Tumaini' : 'Peaceful · Hopeful'],
+                [colors.soft, sw ? 'bado' : 'not yet'],
+              ] as [string, string][]
+            ).map(([swatch, text]) => (
+              <View key={text} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <View
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 3,
+                    backgroundColor: swatch,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                  }}
+                />
+                <Text style={{ fontFamily: fonts.body, fontSize: 10, color: colors.muted }}>{text}</Text>
+              </View>
             ))}
           </View>
-          <Body muted>{patternCopy.detail}</Body>
+          <Body muted>
+            {insight ??
+              (sw
+                ? 'Siku zinaandikwa hapa — rangi ya kila mraba ni moyo wako wa siku hiyo.'
+                : 'Your days gather here — each square is that day’s heart.')}
+          </Body>
         </View>
       </View>
       <View style={{ gap: 14 }}>
@@ -482,7 +541,6 @@ const makeLocal = (colors: import('../lib/themes').Palette) =>
       justifyContent: 'space-between',
     },
     journeyButtonText: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink },
-    streakCount: { fontFamily: fonts.medium, fontSize: 12, color: colors.gold },
     backfillChip: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -503,7 +561,6 @@ const makeLocal = (colors: import('../lib/themes').Palette) =>
       borderWidth: 1.5,
       borderColor: colors.line,
     },
-    patternDot: { width: 14, height: 14, borderRadius: 7 },
     verseCard: {
       backgroundColor: colors.peach,
       borderRadius: 22,

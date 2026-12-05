@@ -154,6 +154,9 @@ const {
   moodPatternCopy,
   moodColorToken,
   moodLabel,
+  moodCalendar,
+  weekSquares,
+  weeklyInsight,
 } = require('../src/lib/journey-kit.ts');
 
 const day = (n) => `2026-12-${String(n).padStart(2, '0')}`;
@@ -278,4 +281,81 @@ test('moodPattern rejects malformed days and out-of-range windows', () => {
   assert.throws(() => moodPattern([], day(4), 0));
   assert.throws(() => moodPattern([], day(4), 91));
   assert.doesNotThrow(() => moodPattern([{ day: 'bad', mood: 'x', updatedAt: '' }], day(4), 7));
+});
+
+// --- The mood calendar: one visual for streak + history ---
+
+test('moodCalendar builds month grids, marks grace, dims the outside and the future', () => {
+  const entries = [
+    { day: '2026-12-04', mood: 'grateful', updatedAt: '2026-12-04T19:00:00' },
+    { day: '2026-12-05', mood: 'peaceful', updatedAt: '2026-12-05T07:30:00' },
+    { day: '2026-10-10', mood: 'joyful', updatedAt: '2026-10-10T12:00:00' },
+  ];
+  const pages = moodCalendar(entries, ['2026-12-03'], '2026-12-05', 4, 'en');
+  assert.equal(pages.length, 4);
+  assert.deepEqual(
+    pages.map((month) => month.key),
+    ['2026-09', '2026-10', '2026-11', '2026-12'],
+    'pages run oldest to newest',
+  );
+  const december = pages[3];
+  // 2026-12-01 is a Tuesday → one blank on a Monday-first grid.
+  assert.equal(december.leadingBlanks, 1);
+  const day4 = december.days.find((cell) => cell.day === '2026-12-04');
+  assert.equal(day4.mood, 'grateful');
+  const day3 = december.days.find((cell) => cell.day === '2026-12-03');
+  assert.equal(day3.grace, true, 'the gap grace kept alive is marked');
+  const day6 = december.days.find((cell) => cell.day === '2026-12-06');
+  assert.equal(day6.future, true, 'the rest of the current month renders dim');
+  const october = pages[1];
+  assert.equal(october.days.find((cell) => cell.day === '2026-10-10').mood, 'joyful');
+  assert.equal(
+    october.days.find((cell) => cell.day === '2026-09-30'),
+    undefined,
+    'no ghost days outside the month',
+  );
+  const september = pages[0];
+  // The 90-day window starts 2026-09-07 (asOf − 89): earlier days stay on the
+  // grid for a clean month shape but render dim.
+  assert.equal(september.days.find((cell) => cell.day === '2026-09-02').outside, true);
+  assert.equal(september.days.find((cell) => cell.day === '2026-09-08').outside, false);
+  assert.throws(() => moodCalendar([], [], '2026-13-40', 3), 'malformed asOf is rejected');
+});
+
+test('weekSquares returns the last seven days, oldest first, with grace', () => {
+  const entries = [{ day: '2026-12-03', mood: 'hopeful', updatedAt: 'x' }];
+  const week = weekSquares(entries, ['2026-12-01'], '2026-12-05');
+  assert.equal(week.length, 7);
+  assert.deepEqual(
+    week.map((cell) => cell.day),
+    ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'],
+  );
+  assert.equal(week[0].mood, null);
+  assert.equal(week[2].grace, true);
+  assert.equal(week[4].mood, 'hopeful');
+  assert.equal(week[6].day, '2026-12-05');
+});
+
+test('weeklyInsight: silent until a real pattern, then one honest line', () => {
+  assert.equal(weeklyInsight([], 'en'), null);
+  assert.equal(weeklyInsight([{ day: '2026-11-29', mood: 'peaceful', updatedAt: '' }], 'en'), null);
+  // Three Sundays, calm (gold/green); two Mondays, heavy; every check-in in the
+  // local evening. Local-time stamps keep the hour deterministic in any zone.
+  const entries = [
+    { day: '2026-11-15', mood: 'peaceful', updatedAt: '2026-11-15T21:00:00' },
+    { day: '2026-11-16', mood: 'numb', updatedAt: '2026-11-16T21:30:00' },
+    { day: '2026-11-22', mood: 'hopeful', updatedAt: '2026-11-22T20:45:00' },
+    { day: '2026-11-23', mood: 'weary', updatedAt: '2026-11-23T21:15:00' },
+    { day: '2026-11-29', mood: 'grateful', updatedAt: '2026-11-29T22:00:00' },
+  ];
+  assert.equal(
+    weeklyInsight(entries, 'en'),
+    'You check in most evenings; Sunday is your calmest day.',
+  );
+  const sw = weeklyInsight(entries, 'sw');
+  assert.match(sw, /jioni/);
+  assert.match(sw, /Jumapili/);
+  // A heavy-only history says nothing about calm days.
+  const heavy = entries.map((entry) => ({ ...entry, mood: 'anxious' }));
+  assert.equal(weeklyInsight(heavy, 'en'), 'You check in most evenings.');
 });

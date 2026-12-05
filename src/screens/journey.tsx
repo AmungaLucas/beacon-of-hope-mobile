@@ -2,13 +2,35 @@
 // journal, prayer, completion. Offline-first: every write lands on the device
 // immediately and syncs through the outbox when a connection exists.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { goBack, navigate, openBible, openTab } from '../navigation/actions';
-import { devotionalText, formatReference, type Devotional } from '@bhope/shared';
+import { devotionalText, formatReference, publicationDay, type Devotional } from '@bhope/shared';
 import { useApp } from '../lib/context';
 import { getPassage } from '../lib/storage';
-import { getJournalEntry, getMoodEntry, markJourneyComplete, saveJournalEntry, saveMoodEntry, flushOutbox, fetchJourneyStatus } from '../lib/journey';
-import { JOURNEY_MOODS, streakCopy, localDay, type StreakInfo } from '../lib/journey-kit';
+import {
+  clearJourneyProgress,
+  fetchJourneyStatus,
+  flushOutbox,
+  getJourneyProgress,
+  getJournalEntry,
+  getMoodEntry,
+  isJourneyCompleted,
+  listMoodDays,
+  markJourneyComplete,
+  saveJournalEntry,
+  saveJourneyProgress,
+  saveMoodEntry,
+} from '../lib/journey';
+import {
+  JOURNEY_MOODS,
+  addCalendarDays,
+  localDay,
+  moodColorToken,
+  streakCopy,
+  weekSquares,
+  type MoodDay,
+  type StreakInfo,
+} from '../lib/journey-kit';
 import { Body, Button, fonts, Icon, IconButton, Input, Label, Screen, useUi, type IconName } from '../components/ui';
 
 const STEP_TITLES = [
@@ -33,15 +55,22 @@ const STEP_HINTS = [
 
 export default function Journey() {
   const { colors, styles } = useUi();
+  const local = makeLocal(colors);
   const { language, devotionals, user } = useApp();
   const sw = language === 'sw';
   const devotional: Devotional | undefined = devotionals[0];
   const text = devotional ? devotionalText(devotional, language) : undefined;
   const day = localDay();
+  const tomorrow = addCalendarDays(day, 1);
+  const tomorrowTeaser =
+    devotionals.find((item) => publicationDay(item.publishAt) === tomorrow) ?? null;
 
   const [step, setStep] = useState(0);
   const [mood, setMood] = useState<string | null>(null);
   const [moodNote, setMoodNote] = useState('');
+  const [preFilled, setPreFilled] = useState(false);
+  const [weekMood, setWeekMood] = useState<MoodDay[]>([]);
+  const [gracedDates, setGracedDates] = useState<string[]>([]);
   const [verses, setVerses] = useState<{ key: string; verses: { verse: number; text: string }[] }>({
     key: '',
     verses: [],
@@ -58,15 +87,28 @@ export default function Journey() {
   useEffect(() => {
     let active = true;
     void getMoodEntry(day).then((entry) => {
-      if (active && entry) {
-        setMood(entry.mood);
-        setMoodNote(entry.note);
-      }
+      if (!active || !entry) return;
+      setMood(entry.mood);
+      setMoodNote(entry.note);
+      setPreFilled(true); // checked in from the Today card — never ask twice
     });
+    void listMoodDays(7).then((days) => {
+      if (active) setWeekMood(days);
+    });
+    void (async () => {
+      const [saved, done] = await Promise.all([getJourneyProgress(day), isJourneyCompleted(day)]);
+      if (active && !done && saved && saved >= 1 && saved <= 5) setStep(saved);
+    })();
     return () => {
       active = false;
     };
   }, [day]);
+
+  // The Today card resumes from here ("Continue · N of 7"); completing clears it.
+  useEffect(() => {
+    if (step >= 1 && step <= 5) void saveJourneyProgress(day, step);
+    if (step === 6) void clearJourneyProgress(day);
+  }, [step, day]);
 
   useEffect(() => {
     let active = true;
@@ -142,7 +184,10 @@ export default function Journey() {
       await flushOutbox();
       if (user) {
         const status = await fetchJourneyStatus(day);
-        if (status?.streak) setReveal(status.streak);
+        if (status?.streak) {
+          setReveal(status.streak);
+          setGracedDates(status.streak.gracedDates ?? []);
+        }
       }
     } catch {
       /* completion is already on the device; the next flush syncs it */
@@ -250,6 +295,13 @@ export default function Journey() {
               );
             })}
           </View>
+          {preFilled && moodEntry ? (
+            <Body muted>
+              {sw
+                ? 'Ulisha moyo wako leo — endelea au gusa kubadilisha.'
+                : 'You checked in today — continue, or tap to adjust.'}
+            </Body>
+          ) : null}
           {moodEntry ? (
             <View style={{ gap: 10 }}>
               <Label>{sw ? 'CHAGUO LA HIYARI (SI LA LAZIMA)' : 'OPTIONAL NOTE'}</Label>
@@ -260,8 +312,17 @@ export default function Journey() {
                 onChangeText={setMoodNote}
                 placeholder={sw ? 'Maneno machache ya moyo…' : 'A few words for your heart…'}
               />
-              <Button secondary onPress={() => void saveMoodEntry(mood!, moodNote, day).then(() => setStep(1))}>
-                {sw ? 'Hifadhi na endelea' : 'Save and continue'}
+              <Button
+                secondary
+                onPress={() => void saveMoodEntry(mood!, moodNote, day).then(() => setStep(1))}
+              >
+                {sw
+                  ? preFilled
+                    ? 'Endelea'
+                    : 'Hifadhi na endelea'
+                  : preFilled
+                    ? 'Continue'
+                    : 'Save and continue'}
               </Button>
             </View>
           ) : null}
@@ -354,23 +415,48 @@ export default function Journey() {
       ) : null}
 
       {step === 6 ? (
-        <View style={{ gap: 24 }}>
-          <View style={[styles.card, { backgroundColor: colors.soft, gap: 10, alignItems: 'center', paddingVertical: 30 }]}>
-            <Icon name={reveal && reveal.currentStreak > 0 ? 'flame-outline' : 'leaf-outline'} size={34} color={colors.green} />
+        <View style={{ gap: 22 }}>
+          <View style={[styles.card, { backgroundColor: colors.soft, gap: 12, alignItems: 'center', paddingVertical: 30 }]}>
+            <View style={local.revealBadge}>
+              <Icon
+                name={reveal && reveal.currentStreak > 0 ? 'flame-outline' : 'leaf-outline'}
+                size={52}
+                color={reveal && reveal.currentStreak > 0 ? colors.gold : colors.green}
+              />
+            </View>
             {reveal ? (
               <>
-                <Text style={{ fontFamily: fonts.serif, fontSize: 42, color: colors.ink }}>
+                <Text style={{ fontFamily: fonts.serif, fontSize: 40, color: colors.ink }}>
                   {streakCopy(reveal, true, language).headline}
                 </Text>
                 <Body muted style={{ textAlign: 'center' }}>
                   {streakCopy(reveal, true, language).detail}
                 </Body>
-                {reveal.longestStreak > reveal.currentStreak ? (
-                  <Body muted>
-                    {sw
-                      ? `Mstari wako mrefu zaidi: siku ${reveal.longestStreak}`
-                      : `Your longest so far: ${reveal.longestStreak} days`}
-                  </Body>
+                <View style={local.weekRow}>
+                  {weekSquares(weekMood, gracedDates, day).map((cell) => (
+                    <View
+                      key={cell.day}
+                      testID={`reveal-square-${cell.day}`}
+                      style={[
+                        local.weekSquare,
+                        {
+                          backgroundColor: cell.mood ? colors[moodColorToken(cell.mood)] : colors.soft,
+                          borderWidth: cell.mood ? 0 : 1,
+                          borderColor: colors.line,
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
+                {reveal.longestStreak > 0 ? (
+                  <View style={local.badge}>
+                    <Icon name="trophy-outline" size={14} color={colors.gold} />
+                    <Text style={local.badgeText}>
+                      {sw
+                        ? `Mstari mrefu zaidi: siku ${reveal.longestStreak}`
+                        : `Longest streak: ${reveal.longestStreak} days`}
+                    </Text>
+                  </View>
                 ) : null}
               </>
             ) : (
@@ -383,9 +469,47 @@ export default function Journey() {
                     ? 'Kila kitu kimehifadhiwa kifaanv. Ingia ukati na kusawazika utakapokuwa mtandaoni.'
                     : 'Everything is saved on this device. Sign in and it will sync when you’re online.'}
                 </Body>
+                <View style={local.weekRow}>
+                  {weekSquares(weekMood, gracedDates, day).map((cell) => (
+                    <View
+                      key={cell.day}
+                      testID={`reveal-square-${cell.day}`}
+                      style={[
+                        local.weekSquare,
+                        {
+                          backgroundColor: cell.mood ? colors[moodColorToken(cell.mood)] : colors.soft,
+                          borderWidth: cell.mood ? 0 : 1,
+                          borderColor: colors.line,
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
               </>
             )}
           </View>
+          {tomorrowTeaser ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => navigate('Devotional', { id: tomorrowTeaser.id })}
+              style={local.teaser}
+            >
+              <Icon name="leaf-outline" size={19} color={colors.green} />
+              <View style={{ flex: 1, gap: 3 }}>
+                <Label>{sw ? 'KESHO' : 'TOMORROW'}</Label>
+                <Text style={{ fontFamily: fonts.medium, fontSize: 14, color: colors.ink }}>
+                  {devotionalText(tomorrowTeaser, language).title}
+                </Text>
+              </View>
+              <Icon name="arrow-forward" size={16} color={colors.muted} />
+            </Pressable>
+          ) : (
+            <Body muted style={{ textAlign: 'center' }}>
+              {sw
+                ? 'Kesho kuna neno jipya la kukutana nawe.'
+                : 'Tomorrow brings a fresh word to meet you.'}
+            </Body>
+          )}
           <Button onPress={() => openTab('Today')}>{sw ? 'Rudi leo' : 'Return to today'}</Button>
         </View>
       ) : null}
@@ -408,3 +532,41 @@ export default function Journey() {
     </Screen>
   );
 }
+
+const makeLocal = (colors: import('../lib/themes').Palette) =>
+  StyleSheet.create({
+    revealBadge: {
+      width: 104,
+      height: 104,
+      borderRadius: 52,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.line,
+    },
+    weekRow: { flexDirection: 'row', gap: 6, marginTop: 4 },
+    weekSquare: { width: 26, height: 26, borderRadius: 7 },
+    badge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 16,
+      backgroundColor: colors.background,
+      borderWidth: 1,
+      borderColor: colors.line,
+    },
+    badgeText: { fontFamily: fonts.medium, fontSize: 12, color: colors.ink },
+    teaser: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      padding: 16,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.line,
+      backgroundColor: '#FFFFFF80',
+    },
+  });

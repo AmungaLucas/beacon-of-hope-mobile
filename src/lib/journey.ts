@@ -56,6 +56,8 @@ export function initializeJourneyStorage(): Promise<void> {
       CREATE TABLE IF NOT EXISTS journal_entries (
         journey_date TEXT PRIMARY KEY, devotional_id TEXT, prompt TEXT NOT NULL DEFAULT '',
         body TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS journey_progress (
+        local_date TEXT PRIMARY KEY, last_step INTEGER NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS journey_outbox (
         id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload TEXT NOT NULL,
         created_at TEXT NOT NULL);`);
@@ -210,6 +212,30 @@ export async function latestLocalCompletion(): Promise<string | null> {
     'SELECT local_date FROM journey_completions ORDER BY local_date DESC LIMIT 1',
   );
   return row?.local_date ?? null;
+}
+
+// --- Journey progress (device-local resume point for "Continue · N of 7") ---
+export async function getJourneyProgress(day: string = localDay()): Promise<number | null> {
+  const connection = await ensure();
+  const row = await connection.getFirstAsync<{ last_step: number }>(
+    'SELECT last_step FROM journey_progress WHERE local_date = ?',
+    [day],
+  );
+  return row ? row.last_step : null;
+}
+
+export async function saveJourneyProgress(day: string, step: number): Promise<void> {
+  const connection = await ensure();
+  await connection.runAsync(
+    `INSERT INTO journey_progress (local_date, last_step, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(local_date) DO UPDATE SET last_step = excluded.last_step, updated_at = excluded.updated_at`,
+    [day, step, new Date().toISOString()],
+  );
+}
+
+export async function clearJourneyProgress(day: string = localDay()): Promise<void> {
+  const connection = await ensure();
+  await connection.runAsync('DELETE FROM journey_progress WHERE local_date = ?', [day]);
 }
 
 // --- Outbox (offline queue; replays are idempotent on the server) ---
