@@ -1,0 +1,58 @@
+{
+  "fingerprint": "bhope-sqlite-v1-419cef8c05b6953728078314891ece60",
+  "totalVerses": 93303,
+  "counts": {
+    "web": 31098,
+    "kjv": 31102,
+    "onen": 31103
+  },
+  "coverage": {
+    "kjv": {
+      "books": 66,
+      "chapters": 1189,
+      "verses": 31102
+    },
+    "web": {
+      "books": 66,
+      "chapters": 1189,
+      "verses": 31098
+    },
+    "onen": {
+      "books": 66,
+      "chapters": 1189,
+      "verses": 31103
+    }
+  },
+  "versions": [
+    {
+      "id": "web",
+      "language": "en",
+      "name": "World English Bible",
+      "abbreviation": "WEB",
+      "copyright": "World English Bible (Protestant edition). Public domain. World English Bible is a trademark of eBible.org. Source: https://ebible.org/engwebp/ . Scripture wording is unchanged; converted from the publisher's verse-per-line export for offline reading.",
+      "sourceUrl": "https://ebible.org/details.php?id=engwebp",
+      "licenseUrl": "https://ebible.org/engwebp/copyright.htm",
+      "source": "offline"
+    },
+    {
+      "id": "kjv",
+      "language": "en",
+      "name": "King James Version",
+      "abbreviation": "KJV",
+      "copyright": "King James Version, standardized text of 1769. Public domain outside the United Kingdom; UK printing rights are subject to royal letters patent. XML source: https://github.com/Beblia/Holy-Bible-XML-Format (EnglishKJBible.xml, public domain). Scripture wording is unchanged; typographical paragraph markers (¶) present in the previous export are omitted.",
+      "sourceUrl": "https://github.com/Beblia/Holy-Bible-XML-Format",
+      "licenseUrl": "https://ebible.org/details.php?id=eng-kjv",
+      "source": "offline"
+    },
+    {
+      "id": "onen",
+      "language": "sw",
+      "name": "Biblica® Open Kiswahili (Neno)",
+      "abbreviation": "ONEN",
+      "copyright": "Biblica® Toleo Wazi Neno: Bibilia Takatifu™. Copyright © 1984, 1989, 2009, 2015 Biblica, Inc. Licensed under Creative Commons Attribution-ShareAlike 4.0: https://creativecommons.org/licenses/by-sa/4.0/ . Source: https://ebible.org/swhonen/ . Scripture wording is unchanged; converted from the publisher's verse-per-line export for offline reading. The converted Scripture data remains available under CC BY-SA 4.0.",
+      "sourceUrl": "https://ebible.org/swhonen/copyright.htm",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "source": "offline"
+    }
+  ]
+}

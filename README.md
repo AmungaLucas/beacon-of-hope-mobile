@@ -18,14 +18,20 @@ The app opens in Expo Go without running the API: daily devotionals, Bible readi
 ## Offline Bible library
 
 A fresh clone includes the full **World English Bible (WEB)**, **King James Version
-(KJV)** and **Biblica® Open Kiswahili (Neno / ONEN)** in `assets/bibles/offline.pack`, fetched and parsed at runtime (never a module literal — see docs/BIBLE-IMPORT.md). Each contains
-66 books and 1,189 chapters. No XML imports, account, API key or first-time
-network download are needed to read them. The small development sample is
-used only when `BHOPE_BIBLE_MODE=sample` is explicitly selected.
+(KJV)** and **Biblica® Open Kiswahili (Neno / ONEN)** — 66 books and 1,189
+chapters each, all 93,303 verses. Native apps ship them as a prebuilt SQLite
+database (`assets/bibles/bible.db`) that is copied once and read with native
+SQL queries; web reads the chunked JSON pack (`assets/bibles/offline.pack`).
+No account, API key, JSON parse or first-time network download is needed to
+read them (see docs/BIBLE-IMPORT.md). The small development sample is used
+only when `BHOPE_BIBLE_MODE=sample` is explicitly selected.
 
-The pack stores verses in chunks of at most 16,000 entries and assembles them
-at runtime. This avoids a Hermes large-array bug during startup while keeping
-all 93,303 verses, their numbering and the content fingerprint unchanged.
+Native startup never parses verse data in JavaScript: the bundled database is
+installed from the app asset (instantly, from the binary, in development and
+production builds; once per install in Expo Go) and verified against its row
+counts, so "Preparing your offline library…" takes seconds. The KJV text is
+generated from the public-domain Beblia XML export; WEB and ONEN keep their
+pinned publisher exports.
 
 Translation IDs (`web`, `onen`) are separate from interface languages (`en`,
 `sw`). Scripture popups, search, range selection and devotional/journey
@@ -72,7 +78,8 @@ Restart Expo. `localhost` on a physical phone points to the phone, so use the co
 | `npm run lint` | `expo lint` |
 | `npm test` | Mobile unit tests (`test/*.test.cjs`) and shared parser tests (`shared/test/*.test.mjs`) |
 | `npm run editor:build` | Regenerate `src/lib/editor-runtime.generated.ts` from `shared/src/editor-runtime.js` (Hermes does not preserve function source at runtime) |
-| `npm run bible:import -- /path/to/extracted-sources` | Rebuild the pinned open Bible pack from publisher VPL files |
+| `npm run bible:import -- /path/to/extracted-sources` | Rebuild the pinned open Bible pack (web) from publisher VPL files |
+| `npm run bible:db -- /path/to/Beblia/EnglishKJBible.xml` | Rebuild the prebuilt native Bible database (`bible.db` + `bible-meta.json`) |
 | `npm run mobile:connect` | Point `.env` at the hosted API, preserving other settings |
 | `npm run format` | Prettier |
 
@@ -84,9 +91,9 @@ Restart Expo. `localhost` on a physical phone points to the phone, so use the co
 App.tsx, index.ts     Expo entry and root component
 app.json              Expo configuration (bundle id ke.co.billucsolutions.beaconofhope)
 assets/, src/         App source: navigation, screens, editor, SQLite storage
-config/               prepare-bible.cjs (Metro bible-data resolution)
-test/                 Node unit tests (API client, polling, Metro config, full offline Bible pack and SQLite import)
-scripts/              editor:build, bible:import, mobile:connect helpers
+config/               prepare-bible.cjs (Metro bible payload resolution), bible-meta.json
+test/                 Node unit tests (API client, polling, Metro config, shipped Bible database and SQLite storage)
+scripts/              editor:build, bible:import, bible:db, mobile:connect helpers
 shared/               Book names, reference parser, devotional content, types
 docs/                 Architecture, mobile↔API contract, AI access, giving, version notes
 ```

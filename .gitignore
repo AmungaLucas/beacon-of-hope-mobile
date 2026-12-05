@@ -24,6 +24,7 @@ yarn-error.*
 *.sqlite
 *.sqlite-*
 *.db
+!assets/bibles/bible.db
 *.tsbuildinfo
 playwright-report/
 test-results/

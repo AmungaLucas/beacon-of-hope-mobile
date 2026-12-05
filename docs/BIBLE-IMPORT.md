@@ -1,14 +1,23 @@
 # Complete offline Bible packs
 
-The production/default pack is committed at `assets/bibles/offline.pack`.
-A plain clone and a normal Expo/EAS build include all three complete open editions.
-Metro resolves `assets/bibles/offline.pack` as a plain asset within the mobile project root; the app fetches and JSON-parses it at runtime. The
-loader assembles the JSON's `verseChunks` into the normal `BibleData.verses`
-array at runtime. Each literal has at most 16,000 verses: a single literal
-containing all 93,303 rows can trigger an out-of-bounds store in older Hermes
-builds ([upstream issue](https://github.com/meta/hermes/issues/2238)). No wording,
-ordering, attribution or import fingerprint changes with this packaging fix. A missing
-or invalid pack fails the build instead of silently shipping a sample.
+The offline library ships as two payloads, both committed and validated at
+Metro boot by `config/prepare-bible.cjs`:
+
+- **Native (iOS/Android)** — `assets/bibles/bible.db`, a prebuilt SQLite
+  database described by `config/bible-meta.json`. The app copies the asset
+  into the SQLite directory once (fingerprint-gated), opens it and reads it
+  with native SQL queries. No JSON parse, no verse import loop: startup is
+  fast even on low-end phones, and in development/production builds the asset
+  is embedded in the binary, so no download is ever needed.
+- **Web** — `assets/bibles/offline.pack`, the chunked JSON pack fetched and
+  JSON-parsed at runtime. The loader assembles the `verseChunks` into the
+  normal `BibleData.verses` array; each literal has at most 16,000 verses
+  because a single literal containing all 93,303 rows can trigger an
+  out-of-bounds store in older Hermes builds
+  ([upstream issue](https://github.com/meta/hermes/issues/2238)).
+
+A missing or invalid payload fails the build instead of silently shipping a
+sample.
 
 The former `.local/bible.json` override is ignored. The old private NIV/SRUV
 asset and private XML import scripts have been removed from the current tree.
@@ -24,7 +33,7 @@ The publisher URLs, SHA-256 checksums, languages and license notices are in
 | Edition | Publisher export | Readable verses | Books | Chapters |
 | --- | --- | ---: | ---: | ---: |
 | WEB | engwebp_vpl.txt | 31,098 | 66 | 1,189 |
-| KJV | Pinned upstream KJV import | 31,102 | 66 | 1,189 |
+| KJV | Beblia XML export (EnglishKJBible.xml, public domain) | 31,102 | 66 | 1,189 |
 | ONEN | swhonen_vpl.txt | 31,103 | 66 | 1,189 |
 
 Counts follow the source edition. WEB contains five intentionally empty source
@@ -32,13 +41,11 @@ references; these are recorded in `coverage.web.omitted`. Their wording is
 never supplied from another translation and later verses are not renumbered.
 Verse-count parity between translations is not required.
 
-## Rebuild the open pack
+## Rebuild the open pack and the native database
 
 Download the WEB and Neno publisher archives linked in the manifest and
-extract their `*_vpl.txt` files to a local directory. KJV retains the existing
-upstream import pinned to commit `43018c5`; download the source JSON at its
-manifest URL as `kjv-source.json` into the same directory. The importer selects
-only its English KJV rows. Archives and raw inputs need not be committed. To rebuild from that directory:
+extract their `*_vpl.txt` files to a local directory. The web pack rebuilds
+from that directory:
 
 ```sh
 npm run bible:import -- /path/to/extracted-sources
@@ -47,10 +54,25 @@ npm run bible:import -- /path/to/extracted-sources
 The script checks the pinned text checksums, rejects duplicate/invalid
 references, validates all 66 books and 1,189 chapters for each edition, and
 regenerates `assets/bibles/offline.pack` and the explicit development sample.
+
+The native database rebuilds from the Beblia XML export (KJV) plus the
+committed pack (WEB/ONEN verse rows):
+
+```sh
+git clone --depth 1 https://github.com/Beblia/Holy-Bible-XML-Format.git ../upstream/beblia-bible
+npm run bible:db
+```
+
+`scripts/build-bible-db.mjs` parses `EnglishKJBible.xml`, cross-checks its
+KJV text against the shipped pack on well-known verses (the eBible ¶ paragraph
+markers are stripped as typographical, not scripture wording), validates all
+66 books and 1,189 chapters, and regenerates `assets/bibles/bible.db` plus
+`config/bible-meta.json` (fingerprint, per-edition row counts, coverage).
+
 It hashes all edition metadata and verse content for the import fingerprint.
 Review source/license changes and update the pinned manifest intentionally
 before importing a newer publisher export. No network is used by the build
-script or the mobile SQLite import.
+scripts or the mobile storage layer.
 
 ## Verify
 
@@ -62,12 +84,13 @@ npx expo export --platform android --output-dir .local/android-bible-check
 ```
 
 Storage tests use real local SQLite with network access unavailable to the
-reader. They cover first installation, restart, incomplete-import repair,
-aliases/ranges, literal text search, import rollback and preservation of notes,
-preferences and saved text. The shipped-pack test checks all three complete canons,
-chunk boundaries and every Song of Solomon chapter in all editions. Online passage tests
-use simulated API responses and verify large ranges, whole chapters and
-unprovisioned-edition errors without contacting a Bible provider.
+reader. They cover first installation, restart, fingerprint refresh, damaged-or-
+short-database repair, aliases/ranges, literal text search, install rollback
+and preservation of notes, preferences and saved text. The shipped-library test
+opens the committed `bible.db`, checks all three complete canons, every Song of
+Solomon chapter in all editions, and Genesis-to-Revelation boundaries. Online
+passage tests use simulated API responses and verify large ranges, whole
+chapters and unprovisioned-edition errors without contacting a Bible provider.
 
 On the phone, pull the update and restart Metro with `npx expo start --clear`.
 Check Genesis 1, Psalm 119, John 1:1–10 and Revelation 22 in both languages,

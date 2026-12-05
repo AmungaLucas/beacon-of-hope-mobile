@@ -1,10 +1,10 @@
 import * as SQLite from 'expo-sqlite';
-import { bible, loadBibleData } from './bible-data';
+import { bible, openBibleDatabase } from './bible-data';
 import type { Note, Reference, Verse } from '@bhope/shared';
 import { getBibleVersion } from './bible-catalog';
 import { books, isApiBibleVersion } from '@bhope/shared';
 import { fetchApiPassage } from './api-bible';
-import { importOfflineBible } from './bible-store';
+import { prepareBibleDatabase } from './bible-store';
 import {
   deleteThought as apiDeleteThought,
   editThought as apiEditThought,
@@ -30,19 +30,20 @@ let initialization: Promise<void> | undefined;
 const db = () => (database ??= SQLite.openDatabaseAsync('beacon-of-hope.db'));
 export function initializeStorage(): Promise<void> {
   return (initialization ??= (async () => {
-    // Fetch and unpack the offline pack first: importOfflineBible validates it
-    // and the reading screens read `bible` synchronously once ready.
-    const pack = await loadBibleData();
     const connection = await db();
     await connection.execAsync(`PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS verses (version TEXT, book_id INTEGER, chapter INTEGER, verse INTEGER, text TEXT, PRIMARY KEY (version, book_id, chapter, verse));
       CREATE TABLE IF NOT EXISTS bookmarks (version TEXT, bookId INTEGER, chapter INTEGER, verse INTEGER, text TEXT, createdAt TEXT, PRIMARY KEY (version, bookId, chapter, verse));
       CREATE TABLE IF NOT EXISTS thoughts (client_uuid TEXT PRIMARY KEY, server_id TEXT, book_id INTEGER NOT NULL, chapter INTEGER NOT NULL, verse INTEGER NOT NULL, body TEXT NOT NULL, name TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thoughts_cache (ref TEXT PRIMARY KEY, payload TEXT NOT NULL, total INTEGER, contributors INTEGER, fetched_at TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS thoughts_meta (key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at TEXT NOT NULL);`);
-    await importOfflineBible(connection, pack);
+      CREATE TABLE IF NOT EXISTS thoughts_meta (key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at TEXT NOT NULL);
+      DROP TABLE IF EXISTS verses;`);
+    // The Bible now lives in its own prebuilt database (bible.db), copied from
+    // the bundled asset and opened natively — no JS-side verse import. Old
+    // installs keep their copy of the former verses table only until this
+    // DROP reclaims the space.
+    await prepareBibleDatabase(connection);
   })().catch((error) => {
     initialization = undefined;
     throw error;
@@ -97,7 +98,7 @@ export async function getPassage(reference: Reference, selection: string): Promi
   if (isApiBibleVersion(selection)) return fetchApiPassage(reference, selection);
   await initializeStorage();
   const version = getBibleVersion(selection).id;
-  return (await db()).getAllAsync<Verse>(
+  return (await openBibleDatabase()).getAllAsync<Verse>(
     'SELECT version, book_id AS bookId, chapter, verse, text FROM verses WHERE version = ? AND book_id = ? AND chapter = ? AND verse >= ? AND verse <= ? ORDER BY verse',
     [
       version,
@@ -117,7 +118,7 @@ export async function getAvailableChapters(bookId: number, selection: string): P
   const version = getBibleVersion(selection).id;
   return (
     await (
-      await db()
+      await openBibleDatabase()
     ).getAllAsync<{ chapter: number }>(
       'SELECT DISTINCT chapter FROM verses WHERE version = ? AND book_id = ? ORDER BY chapter',
       [version, bookId],
@@ -130,7 +131,7 @@ export async function getAvailableBooks(selection: string): Promise<number[]> {
   const version = getBibleVersion(selection).id;
   return (
     await (
-      await db()
+      await openBibleDatabase()
     ).getAllAsync<{ id: number }>(
       'SELECT DISTINCT book_id AS id FROM verses WHERE version = ? ORDER BY book_id',
       [version],
@@ -146,7 +147,7 @@ export async function searchBible(query: string, selection: string): Promise<Ver
   const version = getBibleVersion(selection).id;
   if (query.trim().length < 2) return [];
   const escaped = query.trim().replace(/[\\%_]/g, '\\$&');
-  return (await db()).getAllAsync<Verse>(
+  return (await openBibleDatabase()).getAllAsync<Verse>(
     "SELECT version, book_id AS bookId, chapter, verse, text FROM verses WHERE version = ? AND text LIKE ? ESCAPE '\\' ORDER BY book_id, chapter, verse LIMIT 50",
     [version, `%${escaped}%`],
   );

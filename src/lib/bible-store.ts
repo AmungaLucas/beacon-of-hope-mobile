@@ -1,76 +1,59 @@
-import type { BibleData } from '@bhope/shared';
+// Prepares the prebuilt offline Bible database on native. The bundled asset is
+// copied into the SQLite directory when the stored fingerprint does not match
+// the shipped one (first install or a library update), then the row counts are
+// verified against the shipped metadata. Nothing is parsed in JS and no verse
+// rows are inserted at runtime.
+import * as SQLite from 'expo-sqlite';
+import {
+  bible,
+  bibleMeta,
+  installBibleDatabase,
+  openBibleDatabase,
+  reopenBibleDatabase,
+} from './bible-data';
+import type { BibleMeta } from './bible-data';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-export async function importOfflineBible(connection: SQLiteDatabase, pack: BibleData) {
-  if (
-    !pack ||
-    typeof pack.fingerprint !== 'string' ||
-    !pack.fingerprint.trim() ||
-    !Array.isArray(pack.versions) ||
-    !pack.versions.length ||
-    !Array.isArray(pack.verses) ||
-    !pack.verses.length
-  )
-    throw new Error('The offline Bible pack is missing or invalid. Update the app and try again.');
+const PREFERENCE_KEY = 'bible-fingerprint';
 
-  if (pack.versions.some((version) => !version || typeof version.id !== 'string' || !version.id))
-    throw new Error('The offline Bible pack contains an invalid edition.');
-  const expected = new Map(pack.versions.map((version) => [version.id, 0]));
-  if (expected.size !== pack.versions.length)
-    throw new Error('The offline Bible pack contains duplicate edition IDs.');
-  for (let index = 0; index < pack.verses.length; index++) {
-    const verse = pack.verses[index];
-    if (
-      !verse ||
-      !expected.has(verse.version) ||
-      !Number.isInteger(verse.bookId) ||
-      verse.bookId < 1 ||
-      verse.bookId > 66 ||
-      !Number.isInteger(verse.chapter) ||
-      verse.chapter < 1 ||
-      !Number.isInteger(verse.verse) ||
-      verse.verse < 1 ||
-      typeof verse.text !== 'string' ||
-      !verse.text.trim()
-    )
-      throw new Error(
-        `The offline Bible pack contains an invalid verse at row ${index + 1}. Update the app and try again.`,
-      );
-    expected.set(verse.version, expected.get(verse.version)! + 1);
-  }
-  if ([...expected.values()].some((count) => count === 0))
-    throw new Error('An offline Bible edition has no verses.');
-
-  const fingerprint = await connection.getFirstAsync<{ value: string }>(
-    'SELECT value FROM preferences WHERE key = ?',
-    ['bible-fingerprint'],
-  );
-  const counts = await connection.getAllAsync<{ version: string; total: number }>(
+async function countsMatch(connection: SQLite.SQLiteDatabase, meta: BibleMeta): Promise<boolean> {
+  if (!meta.versions.length) return false;
+  const rows = await connection.getAllAsync<{ version: string; total: number }>(
     'SELECT version, COUNT(*) AS total FROM verses GROUP BY version',
   );
-  const complete =
-    counts.length === expected.size &&
-    counts.every((row) => expected.get(row.version) === row.total);
-  if (fingerprint?.value === pack.fingerprint && complete) return;
+  if (rows.length !== meta.versions.length) return false;
+  return meta.versions.every(
+    (version) =>
+      rows.some((row) => row.version === version.id && row.total === meta.counts[version.id]),
+  );
+}
 
-  await connection.withTransactionAsync(async () => {
-    await connection.runAsync('DELETE FROM verses');
-    for (let offset = 0; offset < pack.verses.length; offset += 100) {
-      const chunk = pack.verses.slice(offset, offset + 100);
-      await connection.runAsync(
-        `INSERT INTO verses (version, book_id, chapter, verse, text) VALUES ${chunk.map(() => '(?,?,?,?,?)').join(',')}`,
-        chunk.flatMap((verse) => [
-          verse.version,
-          verse.bookId,
-          verse.chapter,
-          verse.verse,
-          verse.text,
-        ]),
-      );
-    }
-    await connection.runAsync('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)', [
-      'bible-fingerprint',
-      pack.fingerprint,
-    ]);
-  });
+export async function prepareBibleDatabase(appConnection: SQLiteDatabase): Promise<void> {
+  const stored = await appConnection.getFirstAsync<{ value: string }>(
+    'SELECT value FROM preferences WHERE key = ?',
+    [PREFERENCE_KEY],
+  );
+  const current = stored?.value === bible.fingerprint;
+  if (current) {
+    const connection = await openBibleDatabase();
+    if (await countsMatch(connection, bibleMeta)) return;
+    // A cached fingerprint must never leave an empty or partial library: fall
+    // through and reinstall the bundled database from the asset.
+  }
+
+  await installBibleDatabase();
+  const connection = await reopenBibleDatabase();
+  const integrity = await connection.getFirstAsync<{ quick_check: string }>('PRAGMA quick_check');
+  if (integrity?.quick_check !== 'ok')
+    throw new Error(
+      'The offline Bible library is damaged. Reopen the app to restore it — if it keeps happening, update or reinstall the app.',
+    );
+  if (!(await countsMatch(connection, bibleMeta)))
+    throw new Error(
+      'The offline Bible library is incomplete. Reopen the app and try again — if it keeps happening, update the app.',
+    );
+  await appConnection.runAsync('INSERT OR REPLACE INTO preferences (key, value) VALUES (?, ?)', [
+    PREFERENCE_KEY,
+    bible.fingerprint,
+  ]);
 }

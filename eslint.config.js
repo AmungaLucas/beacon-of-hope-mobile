@@ -4,6 +4,6 @@ module.exports = defineConfig([
   expo,
   {
     ignores: ['dist/**'],
-    rules: { 'import/no-unresolved': ['error', { ignore: ['^@bhope/bible-data$'] }] },
+    rules: { 'import/no-unresolved': ['error', { ignore: ['^@bhope/bible-(data|meta)$'] }] },
   },
 ]);
