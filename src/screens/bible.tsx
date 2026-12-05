@@ -409,48 +409,6 @@ export default function BibleScreen() {
           borderWidth: 0,
         }}
       />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
-        {chapterBadge ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Community thoughts on ${book?.en} ${chapter}`}
-            onPress={() => navigate('VerseThoughts', { bookId, chapter })}
-            style={[styles.chip, { minHeight: 31, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.soft }]}
-          >
-            <Icon name="chatbubbles-outline" size={13} color={colors.green} />
-            <Text style={{ fontFamily: fonts.medium, fontSize: 11, color: colors.ink }}>
-              {chapterBadge} {sw ? 'wachangiaji' : 'contributors'}
-            </Text>
-          </Pressable>
-        ) : null}
-        {versionOptions.map((item) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Bible version ${item.label}`}
-            key={item.id}
-            onPress={() => {
-              chooseVersion(item.id);
-              setRange(null);
-              setHighlight(undefined);
-              setHighlightEnd(undefined);
-            }}
-            style={[
-              styles.chip,
-              {
-                minHeight: 31,
-                paddingHorizontal: 11,
-                backgroundColor: version === item.id ? colors.ink : colors.soft,
-              },
-            ]}
-          >
-            <Text
-              style={[styles.chipText, { fontSize: 11 }, version === item.id && { color: '#fff' }]}
-            >
-              {item.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
     </View>
   );
   return (
@@ -618,6 +576,20 @@ export default function BibleScreen() {
               }}
             />
           </View>
+          {chapterBadge ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Community thoughts on ${book?.en} ${chapter}`}
+              onPress={() => navigate('VerseThoughts', { bookId, chapter })}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            >
+              <Icon name="chatbubbles-outline" size={14} color={colors.green} />
+              <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.ink }}>
+                {chapterBadge} {sw ? 'wachangiaji wa sura hii' : 'contributors on this chapter'}
+              </Text>
+              <Icon name="chevron-forward" size={13} color={colors.muted} />
+            </Pressable>
+          ) : null}
           {bible.sample ? (
             <Body muted>
               Sample Bible · Psalm 23, John 1:1–10, John 3:16, and Philippians 4:6–7.

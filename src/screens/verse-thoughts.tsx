@@ -1,8 +1,11 @@
-// Community verse thoughts — Facebook-shaped conversation with a WhatsApp
-// composer. The screen respects the status bar via safe-area insets, threads
-// render as cards with like / reply actions (one flattened level), and the
-// composer sits pinned at the bottom like a chat: text field + send button.
-// Guests read; members publish; offline drafts queue and replay when online.
+// Community verse thoughts — Reddit-shaped threading with a WhatsApp composer.
+// A top-level comment is a card; its replies hang below the card behind a
+// guide line, indented the way Reddit nests replies. Own comments can be
+// edited for 10 minutes after posting and deleted any time; anyone can report
+// another member's comment or reply through the 3-dot menu in its header.
+// The composer stays pinned at the bottom like a chat: a flat field with only
+// a bottom border plus a send button. Guests read; members publish; offline
+// drafts queue and replay when online.
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
@@ -21,6 +24,23 @@ import {
 } from '../lib/storage';
 import { Body, Icon, Label, fonts, Screen, useUi } from '../components/ui';
 
+// Comments lock for editing ten minutes after they are posted; drafts are
+// still local and can be reworked freely until they publish.
+const EDIT_WINDOW_MS = 10 * 60 * 1000;
+
+// Whether the 10-minute edit window is still open is decided once, when the
+// thread loads (an event, not render — Date.now() never runs while rendering),
+// and travels with the record through the thread state.
+type ThreadRecord = ThoughtRecord & { editOpen?: boolean };
+
+function markEditOpen(record: ThoughtRecord, nowMs: number): ThreadRecord {
+  return {
+    ...record,
+    editOpen: record.offline || nowMs - new Date(record.createdAt).getTime() <= EDIT_WINDOW_MS,
+    replies: (record.replies ?? []).map((reply) => markEditOpen(reply, nowMs)),
+  };
+}
+
 export default function VerseThoughts() {
   const { colors } = useUi();
   const insets = useSafeAreaInsets();
@@ -34,18 +54,21 @@ export default function VerseThoughts() {
     verseEnd: params.verse,
   };
   const verseLabel = formatReference(reference, language);
-  const [thread, setThread] = useState<{ total: number; contributors: number; items: ThoughtRecord[] } | null>(null);
+  const [thread, setThread] = useState<{ total: number; contributors: number; items: ThreadRecord[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
   const [editing, setEditing] = useState<{ clientUuid: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
       setError('');
-      setThread(await getVerseThoughts(params.bookId, params.chapter, params.verse ?? 1));
+      const loaded = await getVerseThoughts(params.bookId, params.chapter, params.verse ?? 1);
+      const nowMs = Date.now();
+      setThread({ ...loaded, items: loaded.items.map((item) => markEditOpen(item, nowMs)) });
     } catch {
       setError(sw ? 'Mawazo hayakupatikana kwa sasa.' : 'Thoughts could not load right now.');
     } finally {
@@ -59,9 +82,9 @@ export default function VerseThoughts() {
     }, [load]),
   );
 
-  async function like(record: ThoughtRecord) {
+  async function like(record: ThreadRecord) {
     // Optimistic: flip immediately, revert if the network disagrees.
-    const apply = (items: ThoughtRecord[]): ThoughtRecord[] =>
+    const apply = (items: ThreadRecord[]): ThreadRecord[] =>
       items.map((item) =>
         item.id === record.id || item.clientUuid === record.clientUuid
           ? { ...item, liked: !item.liked, likes: item.likes + (item.liked ? -1 : 1) }
@@ -137,142 +160,205 @@ export default function VerseThoughts() {
     ]);
   }
 
-  function actionIcon(record: ThoughtRecord, isReply: boolean) {
-    if (record.mine || record.offline) {
-      return (
-        <View style={{ flexDirection: 'row', gap: 14 }}>
-          {!isReply ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Edit your thought"
-              onPress={() => {
-                setEditing({ clientUuid: record.clientUuid });
-                setReplyingTo(null);
-                setDraft(record.body);
-              }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-            >
-              <Icon name="create-outline" size={15} color={colors.muted} />
-              <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
-                {sw ? 'Badilisha' : 'Edit'}
-              </Text>
-            </Pressable>
-          ) : null}
+  function ownActions(record: ThreadRecord, onReplyLevel: boolean) {
+    return (
+      <View style={{ flexDirection: 'row', gap: 14 }}>
+        {!onReplyLevel && record.editOpen ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Delete your thought"
-            onPress={() => confirmDelete(record)}
+            accessibilityLabel="Edit your thought"
+            onPress={() => {
+              setEditing({ clientUuid: record.clientUuid });
+              setReplyingTo(null);
+              setDraft(record.body);
+            }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
           >
-            <Icon name="trash-outline" size={15} color={colors.muted} />
+            <Icon name="create-outline" size={15} color={colors.muted} />
             <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
-              {sw ? 'Futa' : 'Delete'}
+              {sw ? 'Badilisha' : 'Edit'}
             </Text>
           </Pressable>
-        </View>
-      );
-    }
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Delete your thought"
+          onPress={() => confirmDelete(record)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+        >
+          <Icon name="trash-outline" size={15} color={colors.muted} />
+          <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
+            {sw ? 'Futa' : 'Delete'}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  // Moderation lives in one compact spot: the 3-dot menu in the header of
+  // anything this member did not write.
+  function moderationDot(record: ThoughtRecord) {
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Report this thought"
+        accessibilityLabel="More options"
         onPress={() => confirmReport(record)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+        hitSlop={8}
+        style={{ paddingHorizontal: 2 }}
       >
-        <Icon name="flag-outline" size={15} color={colors.muted} />
-        <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
-          {sw ? 'Taarifa' : 'Report'}
-        </Text>
+        <Icon name="ellipsis-vertical" size={16} color={colors.muted} />
       </Pressable>
     );
   }
 
-  function thoughtCard(record: ThoughtRecord, isReply: boolean) {
+  function avatar(initial: string, size: number) {
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.green,
+        }}
+      >
+        <Text style={{ fontFamily: fonts.bold, fontSize: size * 0.38, color: '#fff' }}>
+          {initial}
+        </Text>
+      </View>
+    );
+  }
+
+  function stamp(record: ThoughtRecord) {
     const when = new Date(record.createdAt).toLocaleDateString(sw ? 'sw-KE' : 'en-GB', {
       day: 'numeric',
       month: 'short',
     });
     return (
+      <>
+        {when}
+        {record.edited ? (sw ? ' · imebadilishwa' : ' · edited') : ''}
+        {record.offline ? (sw ? ' · rasimu' : ' · draft') : ''}
+      </>
+    );
+  }
+
+  function likeAction(record: ThoughtRecord) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={record.liked ? 'Unlike' : 'Like'}
+        onPress={() => void like(record)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+      >
+        <Icon name={record.liked ? 'heart' : 'heart-outline'} size={16} color={record.liked ? '#c0392b' : colors.muted} />
+        <Text
+          style={{
+            fontFamily: fonts.medium,
+            fontSize: 12,
+            color: record.liked ? '#c0392b' : colors.muted,
+          }}
+        >
+          {record.likes > 0 ? record.likes : sw ? 'Kipenda' : 'Like'}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  function commentCard(record: ThreadRecord) {
+    return (
       <View
-        key={record.clientUuid}
-        style={[
-          {
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: colors.line,
-            backgroundColor: colors.paper,
-            padding: 12,
-            gap: 8,
-          },
-          isReply ? { marginLeft: 26, backgroundColor: colors.soft, borderWidth: 0 } : null,
-        ]}
+        style={{
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: colors.line,
+          backgroundColor: colors.paper,
+          padding: 12,
+          gap: 8,
+        }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: 15,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: colors.green,
-            }}
-          >
-            <Text style={{ fontFamily: fonts.bold, fontSize: 11, color: '#fff' }}>
-              {(record.name || '?').slice(0, 1).toUpperCase()}
-            </Text>
-          </View>
+          {avatar((record.name || '?').slice(0, 1).toUpperCase(), 30)}
           <View style={{ flex: 1 }}>
             <Text style={{ fontFamily: fonts.medium, fontSize: 13, color: colors.ink }}>
               {record.mine && !record.name ? (sw ? 'Wewe' : 'You') : record.name}
             </Text>
             <Text style={{ fontFamily: fonts.body, fontSize: 10, color: colors.muted }}>
-              {when}
-              {record.edited ? (sw ? ' · imebadilishwa' : ' · edited') : ''}
-              {record.offline ? (sw ? ' · rasimu' : ' · draft') : ''}
+              {stamp(record)}
             </Text>
           </View>
+          {!record.mine && !record.offline ? moderationDot(record) : null}
         </View>
         <Text style={{ fontFamily: fonts.body, fontSize: 14, lineHeight: 22, color: colors.ink }}>
           {record.body}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+          {likeAction(record)}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={record.liked ? 'Unlike' : 'Like'}
-            onPress={() => void like(record)}
+            accessibilityLabel="Reply"
+            onPress={() => {
+              setReplyingTo({ id: record.id, name: record.name });
+              setEditing(null);
+            }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
           >
-            <Icon name={record.liked ? 'heart' : 'heart-outline'} size={16} color={record.liked ? '#c0392b' : colors.muted} />
-            <Text
-              style={{
-                fontFamily: fonts.medium,
-                fontSize: 12,
-                color: record.liked ? '#c0392b' : colors.muted,
-              }}
-            >
-              {record.likes > 0 ? record.likes : sw ? 'Kipenda' : 'Like'}
+            <Icon name="chatbubble-outline" size={15} color={colors.muted} />
+            <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
+              {record.replyCount ? `${record.replyCount} ${sw ? 'majibu' : 'replies'}` : sw ? 'Jibu' : 'Reply'}
             </Text>
           </Pressable>
-          {!isReply ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Reply"
-              onPress={() => {
-                setReplyingTo({ id: record.id, name: record.name });
-                setEditing(null);
-              }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
-            >
-              <Icon name="chatbubble-outline" size={15} color={colors.muted} />
-              <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
-                {record.replyCount ? `${record.replyCount} ${sw ? 'majibu' : 'replies'}` : sw ? 'Jibu' : 'Reply'}
-              </Text>
-            </Pressable>
-          ) : null}
-          {actionIcon(record, isReply)}
+          {record.mine || record.offline ? ownActions(record, false) : null}
         </View>
-        {(record.replies ?? []).map((reply) => thoughtCard(reply, true))}
+      </View>
+    );
+  }
+
+  // Replies read like Reddit: flat rows hanging under the parent card behind
+  // the guide line, no second layer of boxes.
+  function replyRow(record: ThreadRecord) {
+    return (
+      <View key={record.clientUuid} style={{ gap: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          {avatar((record.name || '?').slice(0, 1).toUpperCase(), 22)}
+          <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.ink, flexShrink: 1 }}>
+            {record.mine && !record.name ? (sw ? 'Wewe' : 'You') : record.name}
+          </Text>
+          <Text style={{ fontFamily: fonts.body, fontSize: 10, color: colors.muted, flexShrink: 1 }}>
+            {stamp(record)}
+          </Text>
+          {!record.mine && !record.offline ? moderationDot(record) : null}
+        </View>
+        <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 20, color: colors.ink }}>
+          {record.body}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+          {likeAction(record)}
+          {record.mine || record.offline ? ownActions(record, true) : null}
+        </View>
+      </View>
+    );
+  }
+
+  function thoughtItem(record: ThreadRecord) {
+    const replies = record.replies ?? [];
+    return (
+      <View key={record.clientUuid} style={{ gap: 8 }}>
+        {commentCard(record)}
+        {replies.length ? (
+          <View
+            style={{
+              marginLeft: 14,
+              paddingLeft: 12,
+              borderLeftWidth: 2,
+              borderLeftColor: colors.line,
+              gap: 12,
+            }}
+          >
+            {replies.map((reply) => replyRow(reply))}
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -339,14 +425,14 @@ export default function VerseThoughts() {
                 : 'No thoughts here yet. Be the first to share — post, reply, like.'}
             </Body>
           ) : null}
-          {(thread?.items ?? []).map((item) => thoughtCard(item, false))}
+          {(thread?.items ?? []).map((item) => thoughtItem(item))}
         </ScrollView>
         <View
           style={{
             borderTopWidth: 1,
             borderTopColor: colors.line,
             backgroundColor: colors.background,
-            paddingHorizontal: 12,
+            paddingHorizontal: 14,
             paddingTop: 8,
             paddingBottom: Math.max(insets.bottom, 10),
             gap: 6,
@@ -376,26 +462,28 @@ export default function VerseThoughts() {
               </Pressable>
             </View>
           ) : null}
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
             <TextInput
               accessibilityLabel="Write a thought"
               placeholder={composerPlaceholder}
               placeholderTextColor={colors.muted}
               value={draft}
               onChangeText={setDraft}
+              onFocus={() => setComposerFocused(true)}
+              onBlur={() => setComposerFocused(false)}
               multiline
               maxLength={1000}
               style={{
                 flex: 1,
-                minHeight: 42,
+                minHeight: 40,
                 maxHeight: 120,
-                borderRadius: 21,
-                borderWidth: 1,
-                borderColor: colors.line,
-                backgroundColor: colors.paper,
-                paddingHorizontal: 14,
-                paddingTop: 11,
-                paddingBottom: 9,
+                borderBottomWidth: 1.5,
+                borderBottomColor:
+                  composerFocused || draft.trim() ? colors.green : colors.line,
+                backgroundColor: 'transparent',
+                paddingHorizontal: 2,
+                paddingTop: 10,
+                paddingBottom: 8,
                 fontFamily: fonts.body,
                 fontSize: 14,
                 color: colors.ink,
@@ -407,15 +495,20 @@ export default function VerseThoughts() {
               onPress={() => void send()}
               disabled={!draft.trim() || sending}
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 21,
+                width: 40,
+                height: 40,
+                borderRadius: 20,
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: draft.trim() ? colors.green : colors.line,
+                marginBottom: 2,
               }}
             >
-              <Icon name={sending ? 'hourglass-outline' : 'arrow-up'} size={20} color={draft.trim() ? '#fff' : colors.muted} />
+              <Icon
+                name={sending ? 'hourglass-outline' : 'paper-plane'}
+                size={18}
+                color={draft.trim() ? '#fff' : colors.muted}
+              />
             </Pressable>
           </View>
           {!user ? (
