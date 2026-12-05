@@ -214,6 +214,17 @@ export async function latestLocalCompletion(): Promise<string | null> {
   return row?.local_date ?? null;
 }
 
+/** Total journeys completed on this device — the devotional milestone counter
+ *  for the completion reveal. Both sources (journey flow and the devotional
+ *  reader) insert into the same table through markJourneyComplete. */
+export async function countJourneyCompletions(): Promise<number> {
+  const connection = await ensure();
+  const row = await connection.getFirstAsync<{ total: number }>(
+    'SELECT COUNT(*) AS total FROM journey_completions',
+  );
+  return row?.total ?? 0;
+}
+
 // --- Journey progress (device-local resume point for "Continue · N of 7") ---
 export async function getJourneyProgress(day: string = localDay()): Promise<number | null> {
   const connection = await ensure();

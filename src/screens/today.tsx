@@ -30,12 +30,13 @@ import {
 } from '../lib/journey';
 import {
   JOURNEY_MOODS,
-  MOOD_ENCOURAGEMENT,
   calendarDaysBetween,
   localDay,
   mergeMoodDays,
   moodCalendar,
+  moodEncouragement,
   moodTone,
+  streakMilestone,
   weekStrip,
   weeklyInsight,
   type MoodDay,
@@ -77,8 +78,9 @@ const RESPONSE_BG: Record<string, string> = {
   calm: '#E9EEE3',
   heavy: '#E8ECE9',
 };
-const JOURNEY_TRACK_DONE = '#E4BA77';
-const JOURNEY_TRACK_OPEN = '#FFFFFF36';
+
+/** The journey is five steps now: heart, word, journal, prayer, complete. */
+export const JOURNEY_STEPS = 5;
 
 /** First sentence only — the full verse stays one tap away in the sheet. */
 function verseExcerpt(verse: string): string {
@@ -112,8 +114,15 @@ export default function Today() {
   useLiveRefresh(
     useCallback(
       async (signal) => {
-        const items = await api<Devotional[]>('/devotionals', { signal, cache: 'no-store' });
-        if (!signal.aborted && items.length) rememberDevotionals(items);
+        // The devotional fetch stands alone: when the network is gone, the
+        // cache and seeds carry the screen, and the journey reads below still
+        // run — a completed journey must reach the home even offline.
+        try {
+          const items = await api<Devotional[]>('/devotionals', { signal, cache: 'no-store' });
+          if (!signal.aborted && items.length) rememberDevotionals(items);
+        } catch {
+          /* offline — the cache and the seeds stand in */
+        }
         void flushOutbox().catch(() => undefined);
         void syncThoughtQueue().catch(() => undefined);
         try {
@@ -208,10 +217,11 @@ export default function Today() {
   const calendarMonths = moodCalendar(moodDays, graceDays, todayDay, 3, language);
   const week = weekStrip(moodDays, graceDays, todayDay);
   const insight = weeklyInsight(moodDays, language);
-  const stepsDone = completedToday ? 7 : (progress ?? 0);
-  const encouragement = moodToday ? MOOD_ENCOURAGEMENT[moodToday.mood] : undefined;
+  const stepsDone = completedToday ? JOURNEY_STEPS : Math.min(progress ?? 0, JOURNEY_STEPS);
+  const encouragement = moodToday ? moodEncouragement(moodToday.mood, todayDay) : undefined;
   const tone = moodToday ? moodTone(moodToday.mood) : null;
   const moodMeta = moodToday ? JOURNEY_MOODS.find((item) => item.id === moodToday.mood) : undefined;
+  const milestone = streak ? streakMilestone(streak.currentStreak) : null;
   const backfillEligible =
     Boolean(user) &&
     !completedToday &&
@@ -268,7 +278,12 @@ export default function Today() {
               <Icon name="book-outline" color="#D5DCC9" size={15} />
               <Text style={local.heroReferenceText}>{formatReference(devotional, language)}</Text>
             </View>
-            <View style={local.heroButton}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={sw ? 'Fungua tafakari kamili' : 'Open the full devotional'}
+              onPress={() => navigate('Devotional', { id: devotional.id })}
+              style={({ pressed }) => [local.heroButton, pressed && { opacity: 0.85 }]}
+            >
               <Text style={local.heroButtonText}>
                 {sw ? 'Anza kutafakari' : 'Begin reflection'}
                 <Text style={local.heroButtonSmall}>
@@ -276,37 +291,7 @@ export default function Today() {
                   {devotional.minutes} {sw ? 'dakika' : 'min'}
                 </Text>
               </Text>
-              <Icon name="arrow-forward" size={19} color={colors.ink} />
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={sw ? 'Fungua safari ya kila siku' : 'Open the daily journey'}
-              onPress={() => navigate('Journey')}
-              style={({ pressed }) => [local.journeyPill, pressed && { opacity: 0.8 }]}
-            >
-              <Text style={local.journeyPillText}>
-                {sw ? 'Safari ya kila siku' : 'Daily journey'}
-                {streak && streak.currentStreak > 0
-                  ? (sw ? ` · Siku ${streak.currentStreak}` : ` · Day ${streak.currentStreak}`)
-                  : ''}
-              </Text>
-              <View style={local.track}>
-                {Array.from({ length: 7 }, (_, index) => (
-                  <View
-                    key={index}
-                    style={[
-                      local.trackSegment,
-                      { backgroundColor: index < stepsDone ? JOURNEY_TRACK_DONE : JOURNEY_TRACK_OPEN },
-                    ]}
-                  />
-                ))}
-              </View>
-              <Text style={local.journeyPillSteps}>
-                {completedToday
-                  ? (sw ? 'imekamilika' : 'complete')
-                  : `${stepsDone}/7 ${sw ? 'hatua' : 'steps'}`}
-              </Text>
-              <Icon name="chevron-forward" size={16} color="#D6E5D8" />
+              <Icon name="arrow-forward" size={19} color={colors.onHero} />
             </Pressable>
           </LinearGradient>
         </Pressable>
@@ -338,7 +323,7 @@ export default function Today() {
       <View style={[styles.card, { backgroundColor: colors.paper, borderRadius: 20, padding: 16, gap: 12 }]}>
         <Text style={local.heartTitle}>{sw ? 'Moyo wako uko hivi vipi leo?' : 'How is your heart today?'}</Text>
         <Body muted style={{ fontSize: 12.5, lineHeight: 18 }}>
-          {sw ? 'Kila hisia zimekaribishwa hapa.' : 'Every feeling is welcome here.'}
+          {sw ? 'Gusa inavyohisi kweli hapa sasa — hakuna jibu lisilofaa.' : 'Tap what feels true right now — no wrong answers.'}
         </Body>
         <View style={local.moodGrid}>
           {JOURNEY_MOODS.map((item) => {
@@ -409,6 +394,26 @@ export default function Today() {
               {sw ? 'Wazo kutoka ' : 'A thought from '}
               {formatReference(encouragement.ref, language)}
             </Text>
+            {completedToday ? (
+              <View style={local.nextRow}>
+                <Icon name="checkmark-circle" size={15} color={colors.green} />
+                <Text style={local.nextText}>
+                  {sw ? 'Safari ya leo imekamilika — moyo na neno vimekutana.' : 'Journey complete today — heart and word have met.'}
+                </Text>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={sw ? 'Endelea safari na neno la leo' : 'Continue the journey with today’s word'}
+                onPress={() => navigate('Journey')}
+                style={({ pressed }) => [local.nextButton, pressed && { opacity: 0.9 }]}
+              >
+                <Text style={local.nextButtonText}>
+                  {sw ? 'Ifuatayo · Neno la leo' : 'Next · A word for today'}
+                </Text>
+                <Icon name="arrow-forward" size={15} color={colors.onHero} />
+              </Pressable>
+            )}
           </View>
         ) : null}
         {moodToday && noteOpen ? (
@@ -437,6 +442,70 @@ export default function Today() {
           </Pressable>
         </View>
         <HeartWeek days={week} language={language} />
+      </View>
+      <View style={[styles.card, { backgroundColor: colors.paper, borderRadius: 20, padding: 16, gap: 12 }]}>
+        <View style={styles.row}>
+          <View style={local.checkedIn}>
+            <Icon name="flame-outline" size={17} color={colors.gold} />
+            <Text style={local.journeyTitle}>{sw ? 'Safari ya kila siku' : 'Your daily journey'}</Text>
+          </View>
+          {streak && streak.currentStreak > 0 ? (
+            <Text style={local.streakChip}>
+              {sw ? `Siku ${streak.currentStreak}` : `Day ${streak.currentStreak}`}
+            </Text>
+          ) : null}
+        </View>
+        <View style={local.trackRow}>
+          <View style={local.track}>
+            {Array.from({ length: JOURNEY_STEPS }, (_, index) => (
+              <View
+                key={index}
+                style={[local.trackSegment, { backgroundColor: index < stepsDone ? colors.gold : colors.line }]}
+              />
+            ))}
+          </View>
+          <Text style={local.trackLabel}>
+            {completedToday
+              ? (sw ? 'imekamilika ✓' : 'complete ✓')
+              : `${stepsDone}/${JOURNEY_STEPS} ${sw ? 'hatua' : 'steps'}`}
+          </Text>
+        </View>
+        <Text style={local.milestoneLine}>
+          {milestone && milestone.daysToNext > 0
+            ? sw
+              ? `${milestone.daysToNext} zaidi hadi “${milestone.next.name.sw}”${milestone.current ? ` · ✦ ${milestone.current.name.sw}` : ''}.`
+              : `${milestone.daysToNext} more to “${milestone.next.name.en}”${milestone.current ? ` · ✦ ${milestone.current.name.en}` : ''}.`
+            : milestone?.current
+              ? (sw ? `✦ ${milestone.current.name.sw} — nakisiwa sherehe.` : `✦ ${milestone.current.name.en} — celebrated today.`)
+              : (sw ? 'Hatua tatu za kwanza zinafika mwanga wa kwanza.' : 'Three days in, your first light arrives.')}
+        </Text>
+        {completedToday ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={sw ? 'Fungua historia na rekodi yako' : 'Open your history and streak'}
+            onPress={() => setHistoryOpen(true)}
+            style={({ pressed }) => [local.journeyButton, { backgroundColor: colors.soft }, pressed && { opacity: 0.9 }]}
+          >
+            <Text style={[local.journeyButtonText, { color: colors.ink }]}>
+              {sw ? 'Rekodi yako na wiki hii' : 'Your streak and this week'}
+            </Text>
+            <Icon name="chevron-forward" size={16} color={colors.muted} />
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={sw ? 'Endelea safari' : 'Continue the journey'}
+            onPress={() => navigate('Journey')}
+            style={({ pressed }) => [local.journeyButton, { backgroundColor: colors.soft }, pressed && { opacity: 0.9 }]}
+          >
+            <Text style={[local.journeyButtonText, { color: colors.ink }]}>
+              {stepsDone > 0
+                ? (sw ? `Endelea · hatua ${stepsDone}` : `Continue · step ${stepsDone + 1}`)
+                : (sw ? 'Anza safari ya leo' : 'Begin today’s journey')}
+            </Text>
+            <Icon name="arrow-forward" size={16} color={colors.ink} />
+          </Pressable>
+        )}
       </View>
       <View style={{ flexDirection: 'row', gap: 9 }}>
         <Pressable
@@ -597,7 +666,8 @@ const makeLocal = (colors: import('../lib/themes').Palette) =>
     heroReference: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 2 },
     heroReferenceText: { color: '#E2EAE0', fontFamily: fonts.medium, fontSize: 12 },
     heroButton: {
-      backgroundColor: colors.paper,
+      borderWidth: 1,
+      borderColor: '#FFF9EB66',
       borderRadius: 13,
       minHeight: 48,
       paddingHorizontal: 14,
@@ -607,19 +677,48 @@ const makeLocal = (colors: import('../lib/themes').Palette) =>
       justifyContent: 'space-between',
       marginTop: 5,
     },
-    heroButtonText: { fontFamily: fonts.bold, fontSize: 14, color: colors.ink },
-    heroButtonSmall: { fontFamily: fonts.medium, fontSize: 11, color: colors.muted },
-    journeyPill: {
+    heroButtonText: { fontFamily: fonts.bold, fontSize: 14, color: colors.onHero },
+    heroButtonSmall: { fontFamily: fonts.medium, fontSize: 11, color: colors.heroMuted },
+    journeyTitle: { fontFamily: fonts.serif, fontSize: 19, color: colors.ink },
+    streakChip: {
+      fontFamily: fonts.bold,
+      fontSize: 11.5,
+      color: '#795119',
+      backgroundColor: colors.peach,
+      borderColor: '#E8D8B9',
+      borderWidth: 1,
+      borderRadius: 14,
+      overflow: 'hidden',
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+    },
+    trackRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    track: { flexDirection: 'row', gap: 4, flex: 1 },
+    trackSegment: { height: 5, flex: 1, borderRadius: 4 },
+    trackLabel: { fontFamily: fonts.medium, fontSize: 11.5, color: colors.muted },
+    milestoneLine: { fontFamily: fonts.body, fontSize: 12, lineHeight: 18, color: colors.muted },
+    journeyButton: {
+      borderRadius: 13,
+      minHeight: 46,
+      paddingHorizontal: 14,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 9,
-      minHeight: 36,
-      marginTop: 3,
+      justifyContent: 'space-between',
     },
-    journeyPillText: { fontFamily: fonts.medium, fontSize: 12, color: '#E6EEE1' },
-    track: { flexDirection: 'row', gap: 3, flex: 1, maxWidth: 78 },
-    trackSegment: { height: 5, flex: 1, borderRadius: 4 },
-    journeyPillSteps: { fontFamily: fonts.medium, fontSize: 12, color: '#E6EEE1' },
+    journeyButtonText: { fontFamily: fonts.bold, fontSize: 13.5 },
+    nextRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+    nextText: { fontFamily: fonts.medium, fontSize: 12, color: '#355D46', flex: 1 },
+    nextButton: {
+      backgroundColor: colors.green,
+      borderRadius: 12,
+      minHeight: 42,
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 6,
+    },
+    nextButtonText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.onHero },
     orbit: {
       position: 'absolute',
       height: 280,

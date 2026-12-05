@@ -10,6 +10,8 @@ import { MoodCalendar } from './mood-calendar';
 import {
   MOOD_TONE_COLORS,
   streakCopy,
+  streakMilestone,
+  weekRecap,
   type CalendarMonth,
   type StreakInfo,
   type WeekStripCell,
@@ -38,6 +40,8 @@ export function MoodHistorySheet({
   const [tab, setTab] = useState<'week' | 'month'>('week');
   const sw = language === 'sw';
   const copy = streak ? streakCopy(streak, completedToday, language) : null;
+  const milestone = streak ? streakMilestone(streak.currentStreak) : null;
+  const recap = weekRecap(weekDays, language);
 
   const rangeLabel =
     weekDays.length === 7
@@ -54,6 +58,18 @@ export function MoodHistorySheet({
             <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 18, color: colors.muted }}>
               {copy.detail}
             </Text>
+            {milestone && milestone.current ? (
+              <Text style={{ fontFamily: fonts.medium, fontSize: 11.5, color: '#795119' }}>
+                {sw
+                  ? `✦ ${milestone.current.name.sw}`
+                  : `✦ ${milestone.current.name.en}`}
+                {milestone.daysToNext > 0
+                  ? (sw
+                      ? ` · ${milestone.daysToNext} zaidi hadi “${milestone.next.name.sw}”`
+                      : ` · ${milestone.daysToNext} more to “${milestone.next.name.en}”`)
+                  : ''}
+              </Text>
+            ) : null}
           </View>
         </View>
       ) : null}
@@ -83,6 +99,11 @@ export function MoodHistorySheet({
             <Text style={styles.range}>{rangeLabel}</Text>
           ) : null}
           <HeartWeek days={weekDays} language={language} dotSize={38} />
+          <View style={[styles.recap, { backgroundColor: colors.soft }]}>
+            <Text style={{ fontFamily: fonts.body, fontSize: 12, lineHeight: 18, color: colors.ink }}>
+              {recap}
+            </Text>
+          </View>
           <Text style={[styles.hint, { color: colors.muted }]}>
             {sw
               ? 'Rangi ya kila duara ni moyo wa siku hiyo.'
@@ -136,5 +157,6 @@ const styles = StyleSheet.create({
   tab: { flex: 1, minHeight: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   tabText: { fontFamily: fonts.medium, fontSize: 13 },
   range: { fontFamily: fonts.body, fontSize: 11, color: '#7C8A7E' },
+  recap: { borderRadius: 12, padding: 12 },
   hint: { fontFamily: fonts.body, fontSize: 11.5, lineHeight: 17 },
 });

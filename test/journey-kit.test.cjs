@@ -159,7 +159,12 @@ const {
   weeklyInsight,
   moodTone,
   MOOD_TONE_COLORS,
-  MOOD_ENCOURAGEMENT,
+  MOOD_ENCOURAGEMENTS,
+  moodEncouragement,
+  streakMilestone,
+  STREAK_MILESTONES,
+  journeyCountCopy,
+  weekRecap,
   weekStrip,
 } = require('../src/lib/journey-kit.ts');
 
@@ -382,19 +387,37 @@ test('every tone has a light fill so the calendar never shouts', () => {
   for (const fill of Object.values(MOOD_TONE_COLORS)) assert.match(fill, /^#[0-9A-F]{6}$/i);
 });
 
-test('every mood has an encouragement: a sentence, a Swahili line, a real reference', () => {
+test('every mood has a full encouragement library: six variants, bilingual, real references', () => {
   for (const mood of JOURNEY_MOODS) {
-    const found = MOOD_ENCOURAGEMENT[mood.id];
-    assert.ok(found, `${mood.id} has an encouragement`);
-    assert.match(found.line.en, /[.?]$/, 'the English line ends like speech');
-    assert.ok(found.line.sw.trim().length > 10, `${mood.id} has a Swahili line`);
-    assert.ok(Number.isInteger(found.ref.bookId) && found.ref.bookId > 0);
-    assert.ok(found.ref.chapter > 0 && found.ref.verseStart > 0);
+    const variants = MOOD_ENCOURAGEMENTS[mood.id];
+    assert.ok(Array.isArray(variants) && variants.length >= 6, `${mood.id} has a rotation of encouragements`);
+    for (const found of variants) {
+      assert.match(found.line.en, /[.?]$/, 'the English line ends like speech');
+      assert.ok(found.line.sw.trim().length > 10, `${mood.id} has a Swahili line`);
+      assert.ok(Number.isInteger(found.ref.bookId) && found.ref.bookId > 0);
+      assert.ok(found.ref.chapter > 0 && found.ref.verseStart > 0);
+    }
   }
-  // The numb encouragement is the one the prototype carried: Psalm 34:18.
-  assert.equal(MOOD_ENCOURAGEMENT.numb.ref.bookId, 19);
-  assert.equal(MOOD_ENCOURAGEMENT.numb.ref.chapter, 34);
-  assert.equal(MOOD_ENCOURAGEMENT.numb.ref.verseStart, 18);
+  // The numb encouragement still carries the line the prototype brought: Psalm 34:18.
+  assert.equal(MOOD_ENCOURAGEMENTS.numb[0].ref.bookId, 19);
+  assert.equal(MOOD_ENCOURAGEMENTS.numb[0].ref.chapter, 34);
+  assert.equal(MOOD_ENCOURAGEMENTS.numb[0].ref.verseStart, 18);
+});
+
+test('moodEncouragement rotates through the year deterministically', () => {
+  const monday = moodEncouragement('numb', '2026-01-05');
+  const tuesday = moodEncouragement('numb', '2026-01-06');
+  const sameMonday = moodEncouragement('numb', '2026-01-05');
+  assert.equal(monday.line.en, sameMonday.line.en, 'the same day never flickers');
+  assert.notEqual(monday.line.en, tuesday.line.en, 'the next day moves the thought');
+  for (const mood of JOURNEY_MOODS) {
+    const seen = new Set();
+    for (let i = 1; i <= 366; i += 1) {
+      const day = `2027-${String(Math.ceil(i / 31)).padStart(2, '0')}-${String(((i - 1) % 28) + 1).padStart(2, '0')}`;
+      seen.add(moodEncouragement(mood.id, day).line.en);
+    }
+    assert.ok(seen.size >= 4, `${mood.id} rotates through several variants over a year`);
+  }
 });
 
 test('weekStrip returns the Monday-first week holding asOf, with today and future flagged', () => {
@@ -412,4 +435,70 @@ test('weekStrip returns the Monday-first week holding asOf, with today and futur
   const today = week.filter((cell) => cell.isToday);
   assert.equal(today.length, 1);
   assert.equal(today[0].day, day(5));
+});
+
+/* ====== milestones and the weekly recap: rewarded, not watched ====== */
+
+test('streakMilestone marks reached names and the honest distance to the next', () => {
+  const fresh = streakMilestone(0);
+  assert.equal(fresh.current, null);
+  assert.equal(fresh.next.day, 3);
+  assert.equal(fresh.daysToNext, 3);
+  const first = streakMilestone(3);
+  assert.equal(first.current?.day, 3);
+  assert.equal(first.current?.name.en, 'First light');
+  assert.equal(first.next.day, 7);
+  assert.equal(first.daysToNext, 4);
+  const week = streakMilestone(7);
+  assert.equal(week.current?.name.en, 'A week of light');
+  assert.equal(week.daysToNext, 7);
+  // Beyond the last marker the road still speaks kindly.
+  const year = streakMilestone(400);
+  assert.equal(year.current?.day, 365);
+  assert.equal(year.daysToNext, 0);
+  for (const item of STREAK_MILESTONES) assert.ok(item.name.sw.length > 3);
+});
+
+test('journeyCountCopy celebrates totals and flags the milestone days', () => {
+  assert.equal(journeyCountCopy(1, 'en').label, 'Your 1st journey');
+  assert.equal(journeyCountCopy(2, 'en').label, 'Your 2nd journey');
+  assert.equal(journeyCountCopy(3, 'en').label, 'Your 3rd journey');
+  assert.equal(journeyCountCopy(4, 'en').label, 'Your 4th journey');
+  assert.equal(journeyCountCopy(11, 'en').label, 'Your 11th journey');
+  assert.equal(journeyCountCopy(12, 'en').label, 'Your 12th journey');
+  const thirty = journeyCountCopy(30, 'en');
+  assert.equal(thirty.milestone, true);
+  assert.match(thirty.label, /30 journeys of devotion/);
+  assert.equal(journeyCountCopy(31, 'en').milestone, false);
+  const swCopy = journeyCountCopy(30, 'sw');
+  assert.match(swCopy.label, /Safari 30/);
+});
+
+test('weekRecap counts the lived days and names the week honestly', () => {
+  assert.equal(weekRecap([], 'en'), 'A fresh week with no days yet.');
+  // The 2026-12-05 week: Mon 30 … Sat 5 (today), Sun 6 future.
+  const entries = [
+    { day: '2026-11-30', mood: 'grateful', updatedAt: '' },
+    { day: '2026-12-01', mood: 'peaceful', updatedAt: '' },
+    { day: '2026-12-02', mood: 'joyful', updatedAt: '' },
+  ];
+  const week = weekStrip(entries, [], '2026-12-05');
+  const recap = weekRecap(week, 'en');
+  assert.match(recap, /3 of 6 days/);
+  assert.match(recap, /grateful and joyful/, 'two warm days name the lean');
+  const full = weekStrip(
+    ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'].map(
+      (d) => ({ day: d, mood: 'peaceful', updatedAt: '' }),
+    ),
+    [],
+    '2026-12-05',
+  );
+  assert.equal(weekRecap(full, 'en'), 'You checked in every day this week. Your week leaned peaceful.');
+  const empty = weekStrip([], [], '2026-12-05');
+  assert.equal(weekRecap(empty, 'en'), 'A quiet week so far — one tap is all it takes.');
+  const heavyWeek = weekStrip([{ day: '2026-12-01', mood: 'weary', updatedAt: '' }, { day: '2026-12-03', mood: 'numb', updatedAt: '' }], [], '2026-12-05');
+  assert.match(weekRecap(heavyWeek, 'en'), /heavy week — grace holds that too/);
+  const swRecap = weekRecap(week, 'sw');
+  assert.match(swRecap, /kati ya 6/);
+  assert.match(weekRecap(empty, 'sw'), /Wiki tulivu/);
 });

@@ -254,7 +254,7 @@ export default function DevotionalScreen() {
         testID="mark-devotional-read"
         disabled={reading.key !== readingKey}
         secondary={completed}
-        icon={completed ? 'checkmark-circle-outline' : 'checkmark-outline'}
+        icon={completed ? 'checkmark-circle' : 'checkmark-outline'}
         onPress={() => {
           void setPreference(`read:${day}:${id}`, 'true')
             .then(() => markJourneyComplete(id, 'reader').catch(() => undefined))
@@ -269,13 +269,21 @@ export default function DevotionalScreen() {
         }}
       >
         {completed
-          ? sw
-            ? 'Umetafakari leo'
-            : 'A little hope carried with you'
-          : sw
-            ? 'Nimetafakari leo'
-            : 'I’ve reflected today'}
+          ? (sw ? 'Tafakari imekamilika' : 'Devotion complete')
+          : (sw ? 'Weka alama — tafakari imekamilika' : 'Mark today’s devotion complete')}
       </Button>
+      {completed ? (
+        <View style={{ alignItems: 'center', gap: 6, marginTop: -14 }}>
+          <Text style={{ fontFamily: fonts.italic, fontSize: 14, lineHeight: 21, color: colors.green }}>
+            {sw ? 'Kidogo cha tumaini kimekubaliwa nawe.' : 'A little hope goes with you today.'}
+          </Text>
+          <Body muted style={{ fontSize: 11.5, textAlign: 'center' }}>
+            {sw
+              ? 'Moyo na Neno vimetakutana — safari yako ya leo inaendelea kwa upole.'
+              : 'Heart and word have met — your journey continues gently.'}
+          </Body>
+        </View>
+      ) : null}
     </Screen>
   );
 }

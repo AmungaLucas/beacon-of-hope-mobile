@@ -425,7 +425,7 @@ export default function VerseThoughts() {
         </View>
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ padding: 16, paddingTop: 12, paddingBottom: 12, gap: 10 }}
+          contentContainerStyle={{ paddingHorizontal: 3, paddingTop: 12, paddingBottom: 12, gap: 10 }}
           keyboardShouldPersistTaps="handled"
         >
           {loading ? <ActivityIndicator color={colors.green} /> : null}
