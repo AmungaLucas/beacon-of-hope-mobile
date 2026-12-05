@@ -20,7 +20,9 @@ export function MoodCalendar({
 }) {
   const { colors } = useUi();
   const [pageWidth, setPageWidth] = useState(0);
-  const pulse = useRef(new Animated.Value(0)).current;
+  // The animation value is created once (useMemo, not a ref read in render —
+  // the React compiler forbids touching ref.current while rendering).
+  const pulse = useMemo(() => new Animated.Value(0), []);
   const scroller = useRef<ScrollViewInstance | null>(null);
   const locale = language === 'sw' ? 'sw' : 'en-GB';
 
@@ -34,6 +36,14 @@ export function MoodCalendar({
     loop.start();
     return () => loop.stop();
   }, [pulse]);
+
+  // The calendar opens on the current month: once the pages have laid out,
+  // jump to the end from an effect (never during render).
+  useEffect(() => {
+    if (pageWidth > 0 && months.length > 0) {
+      scroller.current?.scrollToEnd({ animated: false });
+    }
+  }, [pageWidth, months.length]);
 
   const weekdays = useMemo(
     () =>
@@ -59,7 +69,6 @@ export function MoodCalendar({
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
-          onLayout={() => scroller.current?.scrollToEnd({ animated: false })}
         >
           {months.map((month) => {
             const cell = Math.floor((pageWidth - 6 * 4) / 7);

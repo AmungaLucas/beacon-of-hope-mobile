@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { api } from '../lib/api';
 import { clearToken, setToken } from '../lib/session';
-import { Body, Button, Icon, Input, Label, Screen, Title, useUi } from '../components/ui';
+import { Body, Button, fonts, Icon, Input, Label, Screen, Title, useUi } from '../components/ui';
 import { useApp } from '../lib/context';
 interface User {
   id: string;
@@ -21,6 +21,7 @@ export default function AccountScreen() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [connection, setConnection] = useState('');
   async function testConnection() {
@@ -98,6 +99,23 @@ export default function AccountScreen() {
       setBusy(false);
     }
   }
+  // The Play Store requires a real self-service deletion path — and it is the
+  // honest thing to offer. Two steps: the quiet link, then the clear choice.
+  async function deleteAccount() {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/auth/me', { method: 'DELETE' });
+      await clearToken();
+      await refreshUser();
+      setUser(null);
+      setConfirmDelete(false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not delete the account.');
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Screen>
       <Title>
@@ -119,6 +137,47 @@ export default function AccountScreen() {
           <Button secondary busy={busy} onPress={() => void logout()}>
             Sign out
           </Button>
+          {confirmDelete ? (
+            <View style={{ gap: 10 }}>
+              <Body muted>
+                Deleting your account erases your moods, journal, streak and community
+                thoughts from the server. Donation records stay with the finance trail, but
+                no longer carry your name. This cannot be undone.
+              </Body>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Delete my account permanently"
+                disabled={busy}
+                onPress={() => void deleteAccount()}
+                style={({ pressed }) => ({
+                  backgroundColor: '#8C3A2B',
+                  borderRadius: 14,
+                  minHeight: 52,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: pressed || busy ? 0.85 : 1,
+                })}
+              >
+                <Text style={{ fontFamily: fonts.bold, fontSize: 15, color: '#FFF9EB' }}>
+                  Delete my account
+                </Text>
+              </Pressable>
+              <Button secondary disabled={busy} onPress={() => setConfirmDelete(false)}>
+                Keep my account
+              </Button>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Delete account"
+              onPress={() => setConfirmDelete(true)}
+              style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}
+            >
+              <Text style={{ fontFamily: fonts.body, fontSize: 13, color: '#8C3A2B' }}>
+                Delete account…
+              </Text>
+            </Pressable>
+          )}
         </View>
       ) : (
         <View style={{ gap: 14 }}>
