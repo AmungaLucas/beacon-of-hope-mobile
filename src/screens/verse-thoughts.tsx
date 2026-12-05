@@ -1,12 +1,11 @@
 // Community verse thoughts — Reddit-shaped threading with a WhatsApp composer.
-// A top-level comment is a card; its replies hang below the card behind a
-// guide line, indented the way Reddit nests replies. Own comments can be
+// A guide line connects a top-level comment to its indented replies. Own comments can be
 // edited for 10 minutes after posting and deleted any time; anyone can report
 // another member's comment or reply through the 3-dot menu in its header.
 // The composer stays pinned at the bottom like a chat: a flat field with only
 // a bottom border plus a send button. Guests read; members publish; offline
 // drafts queue and replay when online.
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -59,9 +58,10 @@ export default function VerseThoughts() {
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const composerInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [composerFocused, setComposerFocused] = useState(false);
   const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
-  const [editing, setEditing] = useState<{ clientUuid: string } | null>(null);
+  const [editing, setEditing] = useState<ThreadRecord | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -110,7 +110,7 @@ export default function VerseThoughts() {
     setError('');
     try {
       if (editing) {
-        await updateOwnThought(editing.clientUuid, text);
+        await updateOwnThought(editing, text);
         setEditing(null);
       } else {
         const record = await publishThought({
@@ -141,7 +141,9 @@ export default function VerseThoughts() {
         text: sw ? 'Futa' : 'Delete',
         style: 'destructive',
         onPress: () => {
-          void removeOwnThought(record.clientUuid).then(load);
+          void removeOwnThought(record)
+            .then(load)
+            .catch(() => setError(sw ? 'Haikuweza kufutwa. Jaribu tena.' : 'Could not delete that thought. Try again.'));
         },
       },
     ]);
@@ -160,17 +162,18 @@ export default function VerseThoughts() {
     ]);
   }
 
-  function ownActions(record: ThreadRecord, onReplyLevel: boolean) {
+  function ownActions(record: ThreadRecord) {
     return (
       <View style={{ flexDirection: 'row', gap: 14 }}>
-        {!onReplyLevel && record.editOpen ? (
+        {record.editOpen ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Edit your thought"
             onPress={() => {
-              setEditing({ clientUuid: record.clientUuid });
+              setEditing(record);
               setReplyingTo(null);
               setDraft(record.body);
+              composerInput.current?.focus();
             }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
           >
@@ -266,11 +269,12 @@ export default function VerseThoughts() {
     );
   }
 
-  function commentCard(record: ThreadRecord) {
+  function commentCard(record: ThreadRecord, hasReplies: boolean) {
     return (
       <View
         style={{
           borderRadius: 14,
+          ...(hasReplies ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0 } : {}),
           borderWidth: 1,
           borderColor: colors.line,
           backgroundColor: colors.paper,
@@ -300,16 +304,18 @@ export default function VerseThoughts() {
             accessibilityLabel="Reply"
             onPress={() => {
               setReplyingTo({ id: record.id, name: record.name });
+              if (editing) setDraft('');
               setEditing(null);
+              composerInput.current?.focus();
             }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
           >
             <Icon name="chatbubble-outline" size={15} color={colors.muted} />
             <Text style={{ fontFamily: fonts.medium, fontSize: 12, color: colors.muted }}>
-              {record.replyCount ? `${record.replyCount} ${sw ? 'majibu' : 'replies'}` : sw ? 'Jibu' : 'Reply'}
+              {sw ? 'Jibu' : 'Reply'}
             </Text>
           </Pressable>
-          {record.mine || record.offline ? ownActions(record, false) : null}
+          {record.mine || record.offline ? ownActions(record) : null}
         </View>
       </View>
     );
@@ -330,12 +336,12 @@ export default function VerseThoughts() {
           </Text>
           {!record.mine && !record.offline ? moderationDot(record) : null}
         </View>
-        <Text style={{ fontFamily: fonts.body, fontSize: 13, lineHeight: 20, color: colors.ink }}>
+        <Text style={{ marginLeft: 29, fontFamily: fonts.body, fontSize: 13, lineHeight: 20, color: colors.ink }}>
           {record.body}
         </Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18, marginLeft: 29 }}>
           {likeAction(record)}
-          {record.mine || record.offline ? ownActions(record, true) : null}
+          {record.mine || record.offline ? ownActions(record) : null}
         </View>
       </View>
     );
@@ -344,19 +350,25 @@ export default function VerseThoughts() {
   function thoughtItem(record: ThreadRecord) {
     const replies = record.replies ?? [];
     return (
-      <View key={record.clientUuid} style={{ gap: 8 }}>
-        {commentCard(record)}
+      <View key={record.clientUuid}>
+        {commentCard(record, replies.length > 0)}
         {replies.length ? (
           <View
             style={{
-              marginLeft: 14,
-              paddingLeft: 12,
-              borderLeftWidth: 2,
-              borderLeftColor: colors.line,
-              gap: 12,
+              borderWidth: 1,
+              borderTopWidth: 0,
+              borderColor: colors.line,
+              borderBottomLeftRadius: 14,
+              borderBottomRightRadius: 14,
+              backgroundColor: colors.paper,
+              paddingLeft: 26,
+              paddingRight: 12,
+              paddingBottom: 12,
             }}
           >
-            {replies.map((reply) => replyRow(reply))}
+            <View style={{ borderLeftWidth: 1, borderLeftColor: colors.line, paddingLeft: 12, paddingTop: 8, gap: 14 }}>
+              {replies.map((reply) => replyRow(reply))}
+            </View>
           </View>
         ) : null}
       </View>
@@ -464,6 +476,7 @@ export default function VerseThoughts() {
           ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
             <TextInput
+              ref={composerInput}
               accessibilityLabel="Write a thought"
               placeholder={composerPlaceholder}
               placeholderTextColor={colors.muted}

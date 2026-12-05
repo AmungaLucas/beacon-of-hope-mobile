@@ -46,6 +46,7 @@ export interface ThoughtSummary {
   chapters: { bookId: number; chapter: number; contributors: number; thoughts: number }[];
 }
 export interface ThoughtDraftInput {
+  parentThoughtId?: string;
   clientUuid: string;
   bookId: number;
   chapter: number;

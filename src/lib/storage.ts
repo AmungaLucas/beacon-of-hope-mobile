@@ -39,6 +39,10 @@ export function initializeStorage(): Promise<void> {
       CREATE TABLE IF NOT EXISTS thoughts_cache (ref TEXT PRIMARY KEY, payload TEXT NOT NULL, total INTEGER, contributors INTEGER, fetched_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thoughts_meta (key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at TEXT NOT NULL);
       DROP TABLE IF EXISTS verses;`);
+    const thoughtColumns = await connection.getAllAsync<{ name: string }>('PRAGMA table_info(thoughts)');
+    if (!thoughtColumns.some((column) => column.name === 'parent_thought_id')) {
+      await connection.execAsync('ALTER TABLE thoughts ADD COLUMN parent_thought_id TEXT');
+    }
     // The Bible now lives in its own prebuilt database (bible.db), copied from
     // the bundled asset and opened natively — no JS-side verse import. Old
     // installs keep their copy of the former verses table only until this
@@ -189,6 +193,7 @@ function randomUUID(): string {
 }
 
 export interface ThoughtRecord extends Omit<ThoughtItem, 'replies' | 'replyCount'> {
+  parentThoughtId?: string;
   clientUuid: string;
   offline: boolean;
   replyCount: number;
@@ -287,7 +292,7 @@ async function localDraftsFor(ref: string): Promise<ThoughtRecord[]> {
   const rows = await (
     await db()
   ).getAllAsync<{
-    client_uuid: string; server_id: string | null; book_id: number; chapter: number;
+    client_uuid: string; server_id: string | null; parent_thought_id: string | null; book_id: number; chapter: number;
     verse: number; body: string; name: string | null; status: string;
     created_at: string; updated_at: string;
   }>(
@@ -297,6 +302,7 @@ async function localDraftsFor(ref: string): Promise<ThoughtRecord[]> {
   return rows.map((row) => ({
     id: row.server_id ?? row.client_uuid,
     clientUuid: row.client_uuid,
+    parentThoughtId: row.parent_thought_id ?? undefined,
     name: row.name ?? 'You',
     body: row.body,
     createdAt: row.created_at,
@@ -345,7 +351,15 @@ export async function getVerseThoughts(
   }
   const drafts = (await localDraftsFor(ref)).filter((draft) => draft.offline);
   const known = new Set(items.map((item) => `${item.name}:${item.createdAt}`));
-  const merged = [...items, ...drafts.filter((draft) => !known.has(`${draft.name}:${draft.createdAt}`))];
+  const visibleDrafts = drafts.filter((draft) => !known.has(`${draft.name}:${draft.createdAt}`));
+  const parentIds = new Set(items.map((item) => item.id));
+  const merged = [
+    ...items.map((item) => ({
+      ...item,
+      replies: [...(item.replies ?? []), ...visibleDrafts.filter((draft) => draft.parentThoughtId === item.id)],
+    })),
+    ...visibleDrafts.filter((draft) => !draft.parentThoughtId || !parentIds.has(draft.parentThoughtId)),
+  ];
   return { total: total + drafts.filter((draft) => draft.offline).length, contributors, items: merged };
 }
 
@@ -375,12 +389,13 @@ export async function publishThought(input: {
     await (
       await db()
     ).runAsync(
-      'INSERT OR REPLACE INTO thoughts (client_uuid, server_id, book_id, chapter, verse, body, name, status, created_at, updated_at) VALUES (?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?)',
-      [clientUuid, input.bookId, input.chapter, input.verse, input.body, 'draft', now, now],
+      'INSERT OR REPLACE INTO thoughts (client_uuid, server_id, book_id, chapter, verse, body, name, status, created_at, updated_at, parent_thought_id) VALUES (?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?)',
+      [clientUuid, input.bookId, input.chapter, input.verse, input.body, 'draft', now, now, input.parentThoughtId ?? null],
     );
     return {
       id: clientUuid,
       clientUuid,
+      parentThoughtId: input.parentThoughtId,
       name: 'You',
       body: input.body,
       createdAt: now,
@@ -396,41 +411,27 @@ export async function publishThought(input: {
   }
 }
 
-export async function updateOwnThought(clientUuid: string, body: string): Promise<void> {
+type OwnThought = Pick<ThoughtRecord, 'id' | 'clientUuid' | 'offline'>;
+
+export async function updateOwnThought(record: OwnThought, body: string): Promise<void> {
   await initializeStorage();
-  const row = await (
-    await db()
-  ).getFirstAsync<{ server_id: string | null; book_id: number; chapter: number; verse: number }>(
-    'SELECT server_id, book_id, chapter, verse FROM thoughts WHERE client_uuid = ?',
-    [clientUuid],
-  );
-  if (!row) return;
-  const now = new Date().toISOString();
-  await (
-    await db()
-  ).runAsync('UPDATE thoughts SET body = ?, updated_at = ? WHERE client_uuid = ?', [body, now, clientUuid]);
-  if (row.server_id) {
-    try {
-      await apiEditThought(row.server_id, body);
-    } catch {
-      /* keep the local edit; the text will re-sync on the next save */
-    }
+  if (!record.offline) {
+    await apiEditThought(record.id, body);
+    return;
   }
+  await (await db()).runAsync(
+    'UPDATE thoughts SET body = ?, updated_at = ? WHERE client_uuid = ? AND server_id IS NULL',
+    [body, new Date().toISOString(), record.clientUuid],
+  );
 }
 
-export async function removeOwnThought(clientUuid: string): Promise<void> {
+export async function removeOwnThought(record: OwnThought): Promise<void> {
   await initializeStorage();
-  const row = await (
-    await db()
-  ).getFirstAsync<{ server_id: string | null }>('SELECT server_id FROM thoughts WHERE client_uuid = ?', [clientUuid]);
-  await (await db()).runAsync('DELETE FROM thoughts WHERE client_uuid = ?', [clientUuid]);
-  if (row?.server_id) {
-    try {
-      await apiDeleteThought(row.server_id);
-    } catch {
-      /* already gone or unreachable: the local copy is deleted either way */
-    }
-  }
+  if (!record.offline) await apiDeleteThought(record.id);
+  await (await db()).runAsync(
+    'DELETE FROM thoughts WHERE client_uuid = ? OR server_id = ?',
+    [record.clientUuid, record.id],
+  );
 }
 
 export async function reportVerseThought(id: string): Promise<void> {
@@ -449,8 +450,8 @@ export async function syncThoughtQueue(): Promise<number> {
   await initializeStorage();
   const drafts = await (
     await db()
-  ).getAllAsync<{ client_uuid: string; book_id: number; chapter: number; verse: number; body: string }>(
-    "SELECT client_uuid, book_id, chapter, verse, body FROM thoughts WHERE status = 'draft' ORDER BY created_at LIMIT 50",
+  ).getAllAsync<{ client_uuid: string; book_id: number; chapter: number; verse: number; body: string; parent_thought_id: string | null }>(
+    "SELECT client_uuid, book_id, chapter, verse, body, parent_thought_id FROM thoughts WHERE status = 'draft' ORDER BY created_at LIMIT 50",
   );
   if (!drafts.length) return 0;
   const items: ThoughtDraftInput[] = drafts.map((row) => ({
@@ -459,6 +460,7 @@ export async function syncThoughtQueue(): Promise<number> {
     chapter: row.chapter,
     verse: row.verse,
     body: row.body,
+    parentThoughtId: row.parent_thought_id ?? undefined,
   }));
   let synced = 0;
   try {
