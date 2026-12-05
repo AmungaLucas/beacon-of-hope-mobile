@@ -118,7 +118,11 @@ function harness(t) {
   const filesystem = {
     File: class {
       constructor(...segments) {
-        this.uri = segments.map(String).join('/');
+        // mirrors expo-file-system: a Directory argument contributes its uri,
+        // string segments are joined with '/'
+        this.uri = segments
+          .map((segment) => (segment instanceof filesystem.Directory ? segment.uri : String(segment)))
+          .join('/');
       }
       get exists() {
         return copiedFiles.has(this.uri);
@@ -133,6 +137,9 @@ function harness(t) {
       }
     },
     Directory: class {
+      constructor(uri) {
+        this.uri = String(uri);
+      }
       create() {}
     },
     Paths: { document: '/docs' },
@@ -231,7 +238,7 @@ function harness(t) {
     },
     seedBible,
     simulateInstalled: () => {
-      copiedFiles.add(`${BIBLE_DB_DIR}/${BIBLE_DB_NAME}`);
+      copiedFiles.add(BIBLE_DB_URI);
       seedBible(currentPack);
     },
   };

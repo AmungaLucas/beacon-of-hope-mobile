@@ -24,8 +24,24 @@ export const bible: BibleData = {
 export { bibleMeta };
 export type { BibleMeta };
 
+// expo-sqlite resolves openDatabaseAsync against defaultDatabaseDirectory,
+// which on iOS/Android is a plain filesystem path with no scheme (e.g.
+// /data/user/0/<pkg>/files/SQLite). The expo-file-system objects require
+// absolute file:// URIs — passing the bare path throws "URI is not absolute"
+// on Android — so the directory is rebuilt here with the scheme prefixed:
+// the exact location openDatabaseAsync reads from, valid for File/Directory
+// operations.
+export function bibleDatabaseDirectory(): Directory {
+  const base = SQLite.defaultDatabaseDirectory;
+  if (!base)
+    throw new Error(
+      'The offline Bible library location is unavailable on this device. Reinstall the app.',
+    );
+  return new Directory(`file://${base}`);
+}
+
 export function bibleDatabaseFile(): File {
-  return new File(SQLite.defaultDatabaseDirectory, BIBLE_DATABASE_NAME);
+  return new File(bibleDatabaseDirectory(), BIBLE_DATABASE_NAME);
 }
 
 let handle: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -70,7 +86,7 @@ export async function installBibleDatabase(): Promise<void> {
     throw new Error(
       'The offline Bible library could not be read from the app bundle. Reinstall the app.',
     );
-  new Directory(SQLite.defaultDatabaseDirectory).create({ intermediates: true, idempotent: true });
+  bibleDatabaseDirectory().create({ intermediates: true, idempotent: true });
   const target = bibleDatabaseFile();
   if (target.exists) target.delete();
   await new File(sourceUri).copy(target);
