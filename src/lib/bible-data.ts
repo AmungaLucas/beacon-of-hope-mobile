@@ -7,7 +7,7 @@
 // metadata (from the small bible-meta.json module) that the catalog and
 // screens need synchronously.
 import { Asset } from 'expo-asset';
-import { Directory, File } from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as SQLite from 'expo-sqlite';
 import bibleMeta, { type BibleMeta } from '@bhope/bible-meta';
 import type { BibleData } from '@bhope/shared';
@@ -24,35 +24,47 @@ export const bible: BibleData = {
 export { bibleMeta };
 export type { BibleMeta };
 
-// expo-sqlite resolves openDatabaseAsync against defaultDatabaseDirectory,
-// which on iOS/Android is a plain filesystem path with no scheme (e.g.
-// /data/user/0/<pkg>/files/SQLite). The expo-file-system objects require
-// absolute file:// URIs — passing the bare path throws "URI is not absolute"
-// on Android — so the directory is rebuilt here with the scheme prefixed:
-// the exact location openDatabaseAsync reads from, valid for File/Directory
-// operations.
-export function bibleDatabaseDirectory(): Directory {
-  const base = SQLite.defaultDatabaseDirectory;
-  if (!base)
+// The database lives under the legacy documentDirectory sandbox. expo-sqlite's
+// own default directory is the host-wide filesDir/SQLite, which in Expo Go is
+// outside the writable scopes its file-permission service grants — both of the
+// new expo-file-system File/Directory classes ("URI is not absolute", then
+// "Missing 'WRITE' permission") and openDatabaseAsync's default location
+// disagree with it there. The legacy API has no such scoping and
+// documentDirectory is writable in Expo Go and in production builds alike, so
+// one location is derived here and used for everything: the asset copy and the
+// { directory } option passed to every open.
+export function bibleDatabaseDirectoryUri(): string {
+  const document = FileSystem.documentDirectory;
+  if (!document)
     throw new Error(
       'The offline Bible library location is unavailable on this device. Reinstall the app.',
     );
-  return new Directory(`file://${base}`);
+  return `${document.replace(/\/+$/, '')}/SQLite`;
 }
 
-export function bibleDatabaseFile(): File {
-  return new File(bibleDatabaseDirectory(), BIBLE_DATABASE_NAME);
+// expo-sqlite joins the directory and the database name into a plain
+// filesystem path before opening it natively, so the open option strips the
+// scheme from the same URI the copy targets.
+export function bibleDatabaseDirectoryPath(): string {
+  return bibleDatabaseDirectoryUri().replace(/^file:\/\//, '');
+}
+
+function bibleDatabaseFileUri(): string {
+  return `${bibleDatabaseDirectoryUri()}/${BIBLE_DATABASE_NAME}`;
 }
 
 let handle: Promise<SQLite.SQLiteDatabase> | undefined;
 
 export function openBibleDatabase(): Promise<SQLite.SQLiteDatabase> {
   handle ??= (async () => {
-    if (!bibleDatabaseFile().exists)
+    const info = await FileSystem.getInfoAsync(bibleDatabaseFileUri());
+    if (!info.exists)
       throw new Error(
         'The offline Bible library is not on this device yet. Reopen the app and try again.',
       );
-    return SQLite.openDatabaseAsync(BIBLE_DATABASE_NAME);
+    // directory is openDatabaseAsync's third argument (after the options
+    // object) in this expo-sqlite version.
+    return SQLite.openDatabaseAsync(BIBLE_DATABASE_NAME, undefined, bibleDatabaseDirectoryPath());
   })().catch((error) => {
     handle = undefined;
     throw error;
@@ -86,10 +98,11 @@ export async function installBibleDatabase(): Promise<void> {
     throw new Error(
       'The offline Bible library could not be read from the app bundle. Reinstall the app.',
     );
-  bibleDatabaseDirectory().create({ intermediates: true, idempotent: true });
-  const target = bibleDatabaseFile();
-  if (target.exists) target.delete();
-  await new File(sourceUri).copy(target);
+  const directoryUri = bibleDatabaseDirectoryUri();
+  const target = bibleDatabaseFileUri();
+  await FileSystem.makeDirectoryAsync(directoryUri, { intermediates: true });
+  await FileSystem.deleteAsync(target, { idempotent: true });
+  await FileSystem.copyAsync({ from: sourceUri, to: target });
 }
 
 export function loadBibleData(): Promise<BibleData> {

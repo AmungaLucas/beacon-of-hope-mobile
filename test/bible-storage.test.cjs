@@ -115,38 +115,33 @@ function harness(t) {
   }
 
   const connection = connectionAdapter(raw);
+  // The app uses the legacy expo-file-system API (string URIs, promise
+  // results): the sandboxed documentDirectory is writable everywhere and
+  // openDatabaseAsync receives the same location stripped of its scheme.
+  const BIBLE_DB_TARGET = `file:///docs/SQLite/${BIBLE_DB_NAME}`;
   const filesystem = {
-    File: class {
-      constructor(...segments) {
-        // mirrors expo-file-system: a Directory argument contributes its uri,
-        // string segments are joined with '/'
-        this.uri = segments
-          .map((segment) => (segment instanceof filesystem.Directory ? segment.uri : String(segment)))
-          .join('/');
-      }
-      get exists() {
-        return copiedFiles.has(this.uri);
-      }
-      delete() {
-        copiedFiles.delete(this.uri);
-      }
-      async copy(destination) {
-        if (failCopy) throw Error('Simulated copy failure');
-        copiedFiles.add(destination.uri ?? String(destination));
-        seedBible(currentPack);
-      }
+    documentDirectory: 'file:///docs/',
+    async getInfoAsync(fileUri) {
+      return { exists: copiedFiles.has(fileUri), uri: fileUri, size: 0, isDirectory: false };
     },
-    Directory: class {
-      constructor(uri) {
-        this.uri = String(uri);
-      }
-      create() {}
+    async makeDirectoryAsync() {},
+    async deleteAsync(fileUri) {
+      copiedFiles.delete(fileUri);
     },
-    Paths: { document: '/docs' },
+    async copyAsync({ to }) {
+      if (failCopy) throw Error('Simulated copy failure');
+      copiedFiles.add(to);
+      seedBible(currentPack);
+    },
   };
+  const openedDirectories = [];
   const expoSqlite = {
     defaultDatabaseDirectory: BIBLE_DB_DIR,
-    async openDatabaseAsync(name) {
+    async openDatabaseAsync(name, options, directory) {
+      // the bible database must always be opened against the copied-to
+      // directory (openDatabaseAsync's third argument); the app database
+      // intentionally uses expo-sqlite's default location.
+      if (name === BIBLE_DB_NAME) openedDirectories.push(directory ?? null);
       if (name === 'beacon-of-hope.db') return connection;
       if (name === BIBLE_DB_NAME) return connectionAdapter(bibleRaw);
       throw Error(`Unexpected database: ${name}`);
@@ -174,7 +169,7 @@ function harness(t) {
           exports: module.exports,
           require(name) {
             if (name === 'expo-sqlite') return expoSqlite;
-            if (name === 'expo-file-system') return filesystem;
+            if (name === 'expo-file-system' || name === 'expo-file-system/legacy') return filesystem;
             if (name === 'expo-asset')
               return {
                 Asset: {
@@ -233,21 +228,26 @@ function harness(t) {
     bibleRaw,
     connection,
     load,
+    openedDirectories,
     failCopy: () => {
       failCopy = true;
     },
     seedBible,
     simulateInstalled: () => {
-      copiedFiles.add(BIBLE_DB_URI);
+      copiedFiles.add(BIBLE_DB_TARGET);
       seedBible(currentPack);
     },
   };
 }
 
 test('fresh offline installs resolve edition IDs through the selected language', async (t) => {
-  const { load, bibleRaw } = harness(t);
+  const { load, bibleRaw, openedDirectories } = harness(t);
   const storage = load();
   await storage.initializeStorage();
+  // Every open must target exactly the sandbox directory the copy wrote to
+  // (the copied URI minus its scheme), never expo-sqlite's host-wide default.
+  assert(openedDirectories.length);
+  assert(openedDirectories.every((directory) => directory === '/docs/SQLite'));
   assert.deepEqual(Array.from(await storage.getAvailableBooks('en')), [1, 43]);
   assert.deepEqual(Array.from(await storage.getAvailableBooks('sw')), [1, 43]);
   const verses = await storage.getPassage({ bookId: 1, chapter: 1 }, 'sw');
